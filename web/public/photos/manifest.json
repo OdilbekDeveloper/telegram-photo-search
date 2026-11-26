@@ -1,0 +1,192 @@
+{
+  "simulatedNow": "2026-12-02T23:04:00+09:00",
+  "userProfile": {
+    "name": "You",
+    "birthMonth": 11,
+    "birthDay": 26
+  },
+  "contact": {
+    "name": "Mariya",
+    "status": "last seen recently",
+    "avatar": "/photos/photo-11.jpg",
+    "birthMonth": 7,
+    "birthDay": 28,
+    "birthDateShared": true
+  },
+  "note": "Web demo uses pre-labelled photo metadata to simulate on-device Apple Vision VNClassifyImageRequest classification and PhotoKit creationDate indexing.",
+  "photos": [
+    {
+      "id": "photo-01",
+      "src": "/photos/photo-01.jpg",
+      "alt": "Mechanical keyboard on a wooden desk",
+      "createdAt": "2026-12-02T14:22:00+09:00",
+      "labels": ["keyboard", "computer_keyboard", "desk", "wood", "electronics", "workspace"],
+      "limitedVisible": true,
+      "indexedVision": true
+    },
+    {
+      "id": "photo-02",
+      "src": "/photos/photo-02.jpg",
+      "alt": "Iced latte and croissant on cafe table",
+      "createdAt": "2026-12-02T09:45:00+09:00",
+      "labels": ["coffee", "latte", "croissant", "pastry", "food", "drink", "cafe"],
+      "limitedVisible": true,
+      "indexedVision": true
+    },
+    {
+      "id": "photo-15",
+      "src": "/photos/everyday-notebook.jpg",
+      "alt": "Laptop and takeaway coffee cup on bright desk",
+      "createdAt": "2026-12-01T16:40:00+09:00",
+      "labels": ["laptop", "computer", "keyboard", "coffee", "desk", "flowers", "workspace"],
+      "limitedVisible": true,
+      "indexedVision": true
+    },
+    {
+      "id": "photo-03",
+      "src": "/photos/photo-03.jpg",
+      "alt": "Indoor ice skating rink",
+      "createdAt": "2026-12-01T19:30:00+09:00",
+      "duration": "0:14",
+      "labels": ["ice_rink", "skating_rink", "ice_skating", "ice", "winter", "arena", "sport"],
+      "limitedVisible": true,
+      "indexedVision": true
+    },
+    {
+      "id": "photo-16",
+      "src": "/photos/everyday-ramen.jpg",
+      "alt": "Steaming bowl of tonkotsu ramen",
+      "createdAt": "2026-11-30T20:15:00+09:00",
+      "labels": ["ramen", "noodles", "soup", "food", "dinner", "restaurant", "bowl"],
+      "limitedVisible": false,
+      "indexedVision": true
+    },
+    {
+      "id": "photo-17",
+      "src": "/photos/everyday-street.jpg",
+      "alt": "City skyline lights over harbor at night",
+      "createdAt": "2026-11-30T21:48:00+09:00",
+      "labels": ["city", "skyline", "night", "lights", "water", "harbor", "urban"],
+      "limitedVisible": false,
+      "indexedVision": true
+    },
+    {
+      "id": "photo-07",
+      "src": "/photos/photo-07.jpg",
+      "alt": "Orange tabby cat sleeping on knit blanket",
+      "createdAt": "2026-11-29T15:10:00+09:00",
+      "labels": ["cat", "tabby", "pet", "animal", "blanket", "indoor"],
+      "limitedVisible": false,
+      "indexedVision": true
+    },
+    {
+      "id": "photo-18",
+      "src": "/photos/everyday-pizza.jpg",
+      "alt": "Wood-fired margherita pizza with basil",
+      "createdAt": "2026-11-29T19:22:00+09:00",
+      "labels": ["pizza", "food", "dinner", "cheese", "italian", "restaurant"],
+      "limitedVisible": false,
+      "indexedVision": true
+    },
+    {
+      "id": "photo-08",
+      "src": "/photos/photo-08.jpg",
+      "alt": "Autumn park walkway covered in maple leaves",
+      "createdAt": "2026-11-28T16:05:00+09:00",
+      "labels": ["autumn", "fall", "park", "leaves", "trees", "nature", "outdoor"],
+      "limitedVisible": false,
+      "indexedVision": false
+    },
+    {
+      "id": "photo-19",
+      "src": "/photos/everyday-sunset.jpg",
+      "alt": "Pink sunset over city bridge and river",
+      "createdAt": "2026-11-28T17:34:00+09:00",
+      "labels": ["sunset", "bridge", "river", "city", "skyline", "sky", "evening"],
+      "limitedVisible": false,
+      "indexedVision": false
+    },
+    {
+      "id": "photo-09",
+      "src": "/photos/photo-09.jpg",
+      "alt": "Evening desk setup with dark custom mechanical keyboard",
+      "createdAt": "2026-11-28T22:18:00+09:00",
+      "labels": ["keyboard", "computer_keyboard", "desk", "monitor", "computer", "workspace"],
+      "limitedVisible": false,
+      "indexedVision": false
+    },
+    {
+      "id": "photo-04",
+      "src": "/photos/photo-04.jpg",
+      "alt": "Tiramisu birthday cake with lit heart-shaped red candle",
+      "createdAt": "2026-11-26T21:15:00+09:00",
+      "labels": ["birthday_cake", "cake", "candle", "candles", "tiramisu", "dessert", "food", "celebration"],
+      "limitedVisible": true,
+      "indexedVision": true
+    },
+    {
+      "id": "photo-05",
+      "src": "/photos/photo-05.jpg",
+      "alt": "Dark chocolate berry birthday cake with five lit candles",
+      "createdAt": "2026-11-26T20:48:00+09:00",
+      "labels": ["birthday_cake", "cake", "candle", "candles", "chocolate_cake", "berries", "dessert", "food"],
+      "limitedVisible": false,
+      "indexedVision": false
+    },
+    {
+      "id": "photo-06",
+      "src": "/photos/photo-06.jpg",
+      "alt": "Birthday dinner table with fairy lights and gift boxes",
+      "createdAt": "2026-11-26T19:50:00+09:00",
+      "duration": "0:24",
+      "labels": ["dinner", "party", "celebration", "gift", "food", "table", "lights"],
+      "limitedVisible": false,
+      "indexedVision": false
+    },
+    {
+      "id": "photo-10",
+      "src": "/photos/photo-10.jpg",
+      "alt": "Pink frosted strawberry birthday cake with sparkler candle",
+      "createdAt": "2026-07-28T16:40:00+09:00",
+      "labels": ["birthday_cake", "cake", "candle", "candles", "sparkler", "strawberry", "dessert", "food", "cafe"],
+      "limitedVisible": false,
+      "indexedVision": false
+    },
+    {
+      "id": "photo-11",
+      "src": "/photos/photo-11.jpg",
+      "alt": "Bouquet of pink peonies by golden-hour ocean boardwalk",
+      "createdAt": "2026-07-28T18:55:00+09:00",
+      "labels": ["flowers", "bouquet", "peonies", "beach", "ocean", "sunset", "summer"],
+      "limitedVisible": false,
+      "indexedVision": false
+    },
+    {
+      "id": "photo-12",
+      "src": "/photos/photo-12.jpg",
+      "alt": "Iced berry lemonade and fruit tarts on sunny terrace",
+      "createdAt": "2026-07-27T14:15:00+09:00",
+      "labels": ["drink", "lemonade", "dessert", "tart", "food", "cafe", "summer"],
+      "limitedVisible": false,
+      "indexedVision": false
+    },
+    {
+      "id": "photo-13",
+      "src": "/photos/photo-13.jpg",
+      "alt": "Vanilla cream birthday cake with colorful striped candles",
+      "createdAt": "2025-11-26T20:10:00+09:00",
+      "labels": ["birthday_cake", "cake", "candle", "candles", "dessert", "food", "celebration"],
+      "limitedVisible": false,
+      "indexedVision": false
+    },
+    {
+      "id": "photo-14",
+      "src": "/photos/photo-14.jpg",
+      "alt": "Alpine mountain lake reflection with pine trees",
+      "createdAt": "2025-08-14T11:30:00+09:00",
+      "labels": ["mountain", "lake", "nature", "water", "trees", "landscape", "travel"],
+      "limitedVisible": false,
+      "indexedVision": false
+    }
+  ]
+}

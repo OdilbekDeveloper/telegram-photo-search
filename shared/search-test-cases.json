@@ -1,0 +1,334 @@
+{
+  "version": 1,
+  "description": "Shared cross-platform search query test cases for both TypeScript (web/) and Swift (ios/).",
+  "simulatedNow": "2026-12-02T23:04:00+09:00",
+  "defaultContext": {
+    "userBirthMonth": 11,
+    "userBirthDay": 26,
+    "contactName": "Mariya",
+    "contactBirthMonth": 7,
+    "contactBirthDay": 28,
+    "contactBirthDateShared": true,
+    "limitedAccess": false,
+    "indexingInProgress": false
+  },
+  "assets": [
+    {
+      "id": "photo-01",
+      "createdAt": "2026-12-02T14:22:00+09:00",
+      "labels": ["keyboard", "computer_keyboard", "desk", "wood", "electronics", "workspace"],
+      "limitedVisible": true,
+      "indexedVision": true
+    },
+    {
+      "id": "photo-02",
+      "createdAt": "2026-12-02T09:45:00+09:00",
+      "labels": ["coffee", "latte", "croissant", "pastry", "food", "drink", "cafe"],
+      "limitedVisible": true,
+      "indexedVision": true
+    },
+    {
+      "id": "photo-15",
+      "createdAt": "2026-12-01T16:40:00+09:00",
+      "labels": ["laptop", "computer", "keyboard", "coffee", "desk", "flowers", "workspace"],
+      "limitedVisible": true,
+      "indexedVision": true
+    },
+    {
+      "id": "photo-03",
+      "createdAt": "2026-12-01T19:30:00+09:00",
+      "labels": ["ice_rink", "skating_rink", "ice_skating", "ice", "winter", "arena", "sport"],
+      "limitedVisible": true,
+      "indexedVision": true
+    },
+    {
+      "id": "photo-16",
+      "createdAt": "2026-11-30T20:15:00+09:00",
+      "labels": ["ramen", "noodles", "soup", "food", "dinner", "restaurant", "bowl"],
+      "limitedVisible": false,
+      "indexedVision": true
+    },
+    {
+      "id": "photo-17",
+      "createdAt": "2026-11-30T21:48:00+09:00",
+      "labels": ["city", "skyline", "night", "lights", "water", "harbor", "urban"],
+      "limitedVisible": false,
+      "indexedVision": true
+    },
+    {
+      "id": "photo-07",
+      "createdAt": "2026-11-29T15:10:00+09:00",
+      "labels": ["cat", "tabby", "pet", "animal", "blanket", "indoor"],
+      "limitedVisible": false,
+      "indexedVision": true
+    },
+    {
+      "id": "photo-18",
+      "createdAt": "2026-11-29T19:22:00+09:00",
+      "labels": ["pizza", "food", "dinner", "cheese", "italian", "restaurant"],
+      "limitedVisible": false,
+      "indexedVision": true
+    },
+    {
+      "id": "photo-08",
+      "createdAt": "2026-11-28T16:05:00+09:00",
+      "labels": ["autumn", "fall", "park", "leaves", "trees", "nature", "outdoor"],
+      "limitedVisible": false,
+      "indexedVision": false
+    },
+    {
+      "id": "photo-19",
+      "createdAt": "2026-11-28T17:34:00+09:00",
+      "labels": ["sunset", "bridge", "river", "city", "skyline", "sky", "evening"],
+      "limitedVisible": false,
+      "indexedVision": false
+    },
+    {
+      "id": "photo-09",
+      "createdAt": "2026-11-28T22:18:00+09:00",
+      "labels": ["keyboard", "computer_keyboard", "desk", "monitor", "computer", "workspace"],
+      "limitedVisible": false,
+      "indexedVision": false
+    },
+    {
+      "id": "photo-04",
+      "createdAt": "2026-11-26T21:15:00+09:00",
+      "labels": ["birthday_cake", "cake", "candle", "candles", "tiramisu", "dessert", "food", "celebration"],
+      "limitedVisible": true,
+      "indexedVision": true
+    },
+    {
+      "id": "photo-05",
+      "createdAt": "2026-11-26T20:48:00+09:00",
+      "labels": ["birthday_cake", "cake", "candle", "candles", "chocolate_cake", "berries", "dessert", "food"],
+      "limitedVisible": false,
+      "indexedVision": false
+    },
+    {
+      "id": "photo-06",
+      "createdAt": "2026-11-26T19:50:00+09:00",
+      "labels": ["dinner", "party", "celebration", "gift", "food", "table", "lights"],
+      "limitedVisible": false,
+      "indexedVision": false
+    },
+    {
+      "id": "photo-10",
+      "createdAt": "2026-07-28T16:40:00+09:00",
+      "labels": ["birthday_cake", "cake", "candle", "candles", "sparkler", "strawberry", "dessert", "food", "cafe"],
+      "limitedVisible": false,
+      "indexedVision": false
+    },
+    {
+      "id": "photo-11",
+      "createdAt": "2026-07-28T18:55:00+09:00",
+      "labels": ["flowers", "bouquet", "peonies", "beach", "ocean", "sunset", "summer"],
+      "limitedVisible": false,
+      "indexedVision": false
+    },
+    {
+      "id": "photo-12",
+      "createdAt": "2026-07-27T14:15:00+09:00",
+      "labels": ["drink", "lemonade", "dessert", "tart", "food", "cafe", "summer"],
+      "limitedVisible": false,
+      "indexedVision": false
+    },
+    {
+      "id": "photo-13",
+      "createdAt": "2025-11-26T20:10:00+09:00",
+      "labels": ["birthday_cake", "cake", "candle", "candles", "dessert", "food", "celebration"],
+      "limitedVisible": false,
+      "indexedVision": false
+    },
+    {
+      "id": "photo-14",
+      "createdAt": "2025-08-14T11:30:00+09:00",
+      "labels": ["mountain", "lake", "nature", "water", "trees", "landscape", "travel"],
+      "limitedVisible": false,
+      "indexedVision": false
+    }
+  ],
+  "cases": [
+    {
+      "name": "empty query returns all assets in recents order",
+      "query": "",
+      "expectedIds": [
+        "photo-01", "photo-02", "photo-15", "photo-03", "photo-16",
+        "photo-17", "photo-07", "photo-18", "photo-08", "photo-19",
+        "photo-09", "photo-04", "photo-05", "photo-06", "photo-10",
+        "photo-11", "photo-12", "photo-13", "photo-14"
+      ]
+    },
+    {
+      "name": "relative date: today",
+      "query": "today",
+      "expectedIds": ["photo-01", "photo-02"]
+    },
+    {
+      "name": "relative date: yesterday",
+      "query": "yesterday",
+      "expectedIds": ["photo-15", "photo-03"]
+    },
+    {
+      "name": "relative date: last week (Nov 25 - Dec 2)",
+      "query": "last week",
+      "expectedIds": [
+        "photo-01", "photo-02", "photo-15", "photo-03", "photo-16",
+        "photo-17", "photo-07", "photo-18", "photo-08", "photo-19",
+        "photo-09", "photo-04", "photo-05", "photo-06"
+      ]
+    },
+    {
+      "name": "relative date: last month (November 2026)",
+      "query": "last month",
+      "expectedIds": [
+        "photo-16", "photo-17", "photo-07", "photo-18", "photo-08",
+        "photo-19", "photo-09", "photo-04", "photo-05", "photo-06"
+      ]
+    },
+    {
+      "name": "month name: November (any year)",
+      "query": "November",
+      "expectedIds": [
+        "photo-16", "photo-17", "photo-07", "photo-18", "photo-08",
+        "photo-19", "photo-09", "photo-04", "photo-05", "photo-06",
+        "photo-13"
+      ]
+    },
+    {
+      "name": "month and day: Nov 26 (any year)",
+      "query": "Nov 26",
+      "expectedIds": ["photo-04", "photo-05", "photo-06", "photo-13"]
+    },
+    {
+      "name": "numeric day.month: 26.11 (any year)",
+      "query": "26.11",
+      "expectedIds": ["photo-04", "photo-05", "photo-06", "photo-13"]
+    },
+    {
+      "name": "year: 2025",
+      "query": "2025",
+      "expectedIds": ["photo-13", "photo-14"]
+    },
+    {
+      "name": "event: birthday (user birth date +-1 day any year + cake/candles)",
+      "query": "birthday",
+      "expectedIds": ["photo-04", "photo-05", "photo-06", "photo-10", "photo-13"]
+    },
+    {
+      "name": "event: her birthday (Mariya July 28 +-1 day when shared)",
+      "query": "her birthday",
+      "expectedIds": ["photo-10", "photo-11", "photo-12"]
+    },
+    {
+      "name": "event: Mariya's birthday (named contact possessive)",
+      "query": "Mariya's birthday",
+      "expectedIds": ["photo-10", "photo-11", "photo-12"]
+    },
+    {
+      "name": "event: Mariya birthday without apostrophe",
+      "query": "Mariya birthday",
+      "expectedIds": ["photo-10", "photo-11", "photo-12"]
+    },
+    {
+      "name": "event: her birthday when contact birth date is not shared",
+      "query": "her birthday",
+      "contextOverrides": { "contactBirthDateShared": false },
+      "expectedIds": [],
+      "expectedNotice": "contact_birthdate_not_shared"
+    },
+    {
+      "name": "event: birthday when user has no birth date set falls back to cake/candles",
+      "query": "birthday",
+      "contextOverrides": { "userBirthMonth": null, "userBirthDay": null },
+      "expectedIds": ["photo-04", "photo-05", "photo-10", "photo-13"],
+      "expectedNotice": "no_user_birthdate"
+    },
+    {
+      "name": "object: cake",
+      "query": "cake",
+      "expectedIds": ["photo-04", "photo-05", "photo-10", "photo-13"]
+    },
+    {
+      "name": "object: keyboard",
+      "query": "keyboard",
+      "expectedIds": ["photo-01", "photo-15", "photo-09"]
+    },
+    {
+      "name": "object: food",
+      "query": "food",
+      "expectedIds": [
+        "photo-02", "photo-16", "photo-18", "photo-04", "photo-05",
+        "photo-06", "photo-10", "photo-12", "photo-13"
+      ]
+    },
+    {
+      "name": "multi-word scene: ice rink",
+      "query": "ice rink",
+      "expectedIds": ["photo-03"]
+    },
+    {
+      "name": "combined query: cake last week",
+      "query": "cake last week",
+      "expectedIds": ["photo-04", "photo-05"]
+    },
+    {
+      "name": "combined query: birthday 2025",
+      "query": "birthday 2025",
+      "expectedIds": ["photo-13"]
+    },
+    {
+      "name": "combined query: cake her birthday",
+      "query": "cake her birthday",
+      "expectedIds": ["photo-10"]
+    },
+    {
+      "name": "combined query: keyboard today",
+      "query": "keyboard today",
+      "expectedIds": ["photo-01"]
+    },
+    {
+      "name": "combined query: ice rink yesterday",
+      "query": "ice rink yesterday",
+      "expectedIds": ["photo-03"]
+    },
+    {
+      "name": "limited photo access filters universe before matching",
+      "query": "birthday",
+      "contextOverrides": { "limitedAccess": true },
+      "expectedIds": ["photo-04"]
+    },
+    {
+      "name": "indexing in progress still matches dates immediately, limits unindexed object labels",
+      "query": "cake",
+      "contextOverrides": { "indexingInProgress": true },
+      "expectedIds": ["photo-04"]
+    },
+    {
+      "name": "indexing in progress still finds all Nov 26 photos by creationDate",
+      "query": "Nov 26",
+      "contextOverrides": { "indexingInProgress": true },
+      "expectedIds": ["photo-04", "photo-05", "photo-06", "photo-13"]
+    },
+    {
+      "name": "multi-word object: birthday cake does not trigger missing birth date notice",
+      "query": "birthday cake",
+      "contextOverrides": { "userBirthMonth": null, "userBirthDay": null },
+      "expectedIds": ["photo-04", "photo-05", "photo-10", "photo-13"],
+      "expectedNotice": null
+    },
+    {
+      "name": "single-character live prefix does not flash empty for cake/cat/coffee/city",
+      "query": "c",
+      "expectedIds": [
+        "photo-01", "photo-02", "photo-15", "photo-17", "photo-07",
+        "photo-18", "photo-19", "photo-09", "photo-04", "photo-05",
+        "photo-06", "photo-10", "photo-12", "photo-13"
+      ]
+    },
+    {
+      "name": "unknown query returns empty results",
+      "query": "dinosaur",
+      "expectedIds": []
+    }
+  ]
+}

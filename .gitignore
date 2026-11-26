@@ -1,0 +1,17 @@
+# Dependencies & build outputs
+node_modules/
+web/dist/
+ios/MediaPickerSmartSearch/.build/
+ios/MediaPickerSmartSearch/.swiftpm/
+
+# Local reference media (contains personal reference screenshots and third-party concept clips)
+reference/
+
+# Generated bundles and temporary capture artifacts
+submission/
+video/preview-frames/
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+*.log

@@ -1,0 +1,58 @@
+name: Verify Web, Swift Package (macOS), and Telegram-iOS Patch
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  web-verify:
+    name: Web Replica & Shared Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install web dependencies
+        run: npm --prefix web ci
+
+      - name: Run 30 shared cross-platform search tests
+        run: npm --prefix web test
+
+      - name: Typecheck and build web replica
+        run: npm --prefix web run build
+
+  ios-swift-verify:
+    name: Swift Package Compile & Tests (macOS + Vision)
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show Swift toolchain version
+        run: swift --version
+
+      - name: Build MediaPickerSmartSearch with warnings as errors
+        run: swift build --package-path ios/MediaPickerSmartSearch -Xswiftc -warnings-as-errors
+
+      - name: Run MediaPickerSmartSearch unit tests (30 shared JSON cases + Vision supportedIdentifiers)
+        run: swift test --package-path ios/MediaPickerSmartSearch -Xswiftc -warnings-as-errors
+
+  telegram-ios-patch-check:
+    name: Verify Telegram-iOS changes.patch Applies Cleanly
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Sparse checkout Telegram-iOS at pinned commit and check patch
+        run: |
+          COMMIT="24638bc69bd083981b178dd1e7f921eebbf7fc46"
+          git clone --depth=1 --filter=blob:none --sparse https://github.com/TelegramMessenger/Telegram-iOS.git /tmp/telegram-ios
+          git -C /tmp/telegram-ios fetch --depth=1 origin "$COMMIT"
+          git -C /tmp/telegram-ios checkout "$COMMIT"
+          git -C /tmp/telegram-ios sparse-checkout set submodules/MediaPickerUI
+          git -C /tmp/telegram-ios apply --stat "$GITHUB_WORKSPACE/ios/changes.patch"
+          git -C /tmp/telegram-ios apply --check "$GITHUB_WORKSPACE/ios/changes.patch"

@@ -1,0 +1,7 @@
+repository: https://github.com/TelegramMessenger/Telegram-iOS
+branch: master
+commit: 24638bc69bd083981b178dd1e7f921eebbf7fc46
+commit_date: 2026-11-03 01:28:39 +0400
+commit_subject: Merge branch 'master' into beta
+patch_file: ios/changes.patch
+patch_check: verified with "git apply --check" on clean checkout of 24638bc69bd083981b178dd1e7f921eebbf7fc46

@@ -1,0 +1,1954 @@
+diff --git a/submodules/MediaPickerUI/BUILD b/submodules/MediaPickerUI/BUILD
+index 480fa9a..23b8c71 100644
+--- a/submodules/MediaPickerUI/BUILD
++++ b/submodules/MediaPickerUI/BUILD
+@@ -90,3 +90,16 @@ swift_test(
+         "-warnings-as-errors",
+     ],
+ )
++
++swift_test(
++    name = "MediaPickerSmartSearchTests",
++    srcs = [
++        "Sources/SmartSearch/SmartSearchModels.swift",
++        "Sources/SmartSearch/SmartSearchSynonyms.swift",
++        "Sources/SmartSearch/SmartSearchEngine.swift",
++        "Tests/MediaPickerSmartSearchTests.swift",
++    ],
++    copts = [
++        "-warnings-as-errors",
++    ],
++)
+diff --git a/submodules/MediaPickerUI/Sources/MediaPickerScreen.swift b/submodules/MediaPickerUI/Sources/MediaPickerScreen.swift
+index e9e3915..267af1b 100644
+--- a/submodules/MediaPickerUI/Sources/MediaPickerScreen.swift
++++ b/submodules/MediaPickerUI/Sources/MediaPickerScreen.swift
+@@ -496,6 +496,9 @@ public final class MediaPickerScreenImpl: ViewController, MediaPickerScreen, Att
+         private var currentEntries: [MediaPickerGridEntry] = []
+         private var enqueuedTransactions: [MediaPickerGridTransaction] = []
+         fileprivate var state: State?
++        fileprivate var unfilteredFetchResult: PHFetchResult<PHAsset>?
++        fileprivate var smartSearchFilteredFetchResult: PHFetchResult<PHAsset>?
++        fileprivate var isSmartSearchFiltering = false
+         
+         private var preloadPromise = ValuePromise<Bool>(true)
+         
+@@ -1307,7 +1310,9 @@ public final class MediaPickerScreenImpl: ViewController, MediaPickerScreen, Att
+                     self.mediaAssetsContext.requestCameraAccess()
+                 }
+             case let .assets(fetchResult, preload, drafts, mediaAccess, cameraAccess):
+-                if let fetchResult = fetchResult {
++                self.unfilteredFetchResult = fetchResult
++                let effectiveFetchResult = self.isSmartSearchFiltering ? self.smartSearchFilteredFetchResult : fetchResult
++                if let fetchResult = effectiveFetchResult {
+                     if self.gridHost.consumesEntries {
+                         let totalCount = fetchResult.count
+                         let count = preload ? min(13, totalCount) : totalCount
+@@ -2155,6 +2160,20 @@ public final class MediaPickerScreenImpl: ViewController, MediaPickerScreen, Att
+             return true
+         }
+ 
++        fileprivate func applySmartSearchFilter(matchingIdentifiers: [String]?, isActive: Bool) {
++            self.isSmartSearchFiltering = isActive && matchingIdentifiers != nil
++            if let ids = matchingIdentifiers, isActive {
++                let options = PHFetchOptions()
++                options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: true)]
++                self.smartSearchFilteredFetchResult = PHAsset.fetchAssets(withLocalIdentifiers: ids, options: options)
++            } else {
++                self.smartSearchFilteredFetchResult = nil
++            }
++            if let currentState = self.state {
++                self.updateState(currentState)
++            }
++        }
++
+         private func openLimitedMediaOptions(sourceView: UIView) {
+             guard let controller = self.controller else {
+                 return
+@@ -2640,6 +2659,16 @@ public final class MediaPickerScreenImpl: ViewController, MediaPickerScreen, Att
+     private let downloadManager = AssetDownloadManager()
+     private let assetAvailabilityDisposable = MetaDisposable()
+     private let batchDownloadDisposable = MetaDisposable()
++    private let smartSearchBirthdaysDisposable = MetaDisposable()
++    private let smartSearchIndexer = OnDevicePhotoIndexer()
++    private var smartSearchOverlayView: MediaPickerSmartSearchOverlayView?
++    private var isSmartSearchActive = false
++    private var smartSearchQuery = ""
++    private var smartSearchUserBirthday: TelegramBirthday?
++    private var smartSearchContactBirthday: TelegramBirthday?
++    private var smartSearchProgress: PhotoIndexingProgress?
++    private var smartSearchTask: Task<Void, Never>?
++    public var lastIncomingMessageText: String?
+     
+     private var isDismissing = false
+     
+@@ -3098,6 +3127,12 @@ public final class MediaPickerScreenImpl: ViewController, MediaPickerScreen, Att
+         self.presentationDataDisposable?.dispose()
+         self.assetAvailabilityDisposable.dispose()
+         self.batchDownloadDisposable.dispose()
++        self.smartSearchBirthdaysDisposable.dispose()
++        self.smartSearchTask?.cancel()
++        let indexer = self.smartSearchIndexer
++        Task {
++            await indexer.cancelIndexing()
++        }
+     }
+     
+     /// Hands `assets` on only once each one is readable on this device, downloading the ones iCloud
+@@ -3450,6 +3485,18 @@ public final class MediaPickerScreenImpl: ViewController, MediaPickerScreen, Att
+             )
+         ]
+         var rightControlItems: [GlassControlGroupComponent.Item] = []
++        if case .glass = self.style, case .assets(_, .default) = self.subject, self.controllerNode.currentDisplayMode == .all, !self.isSmartSearchActive {
++            rightControlItems.append(GlassControlGroupComponent.Item(
++                id: AnyHashable("smartSearch"),
++                content: .icon("Navigation/Search"),
++                action: { [weak self] in
++                    guard let self else {
++                        return
++                    }
++                    self.presentSmartSearch()
++                }
++            ))
++        }
+         if moreIsVisible, case .glass = self.style {
+             if self.hasSelectButton {
+                 rightControlItems.append(GlassControlGroupComponent.Item(
+@@ -4034,6 +4081,178 @@ public final class MediaPickerScreenImpl: ViewController, MediaPickerScreen, Att
+ 
+         let navigationHeight = navigationLayout(layout: layout).navigationFrame.height
+         self.selectedButtonNode.frame = CGRect(origin: CGPoint(x: selectedButtonMinX(layout: layout), y: self._hasGlassStyle ? 16.0 : floorToScreenPixels((navigationHeight - self.selectedButtonNode.frame.height) / 2.0) + 1.0), size: self.selectedButtonNode.frame.size)
++        if let overlay = self.smartSearchOverlayView {
++            overlay.frame = CGRect(origin: .zero, size: layout.size)
++        }
++    }
++
++    private func ensureSmartSearchOverlay() -> MediaPickerSmartSearchOverlayView {
++        if let existing = self.smartSearchOverlayView {
++            return existing
++        }
++        let overlay = MediaPickerSmartSearchOverlayView(theme: self.presentationData.theme)
++        overlay.onQueryChanged = { [weak self] query in
++            self?.applySmartSearchQuery(query)
++        }
++        overlay.onCancel = { [weak self] in
++            self?.dismissSmartSearch()
++        }
++        overlay.onManageLimitedAccess = { [weak self] _ in
++            guard let self else { return }
++            PHPhotoLibrary.shared().presentLimitedLibraryPicker(from: self)
++        }
++        self.view.addSubview(overlay)
++        if let layout = self.validLayout {
++            overlay.frame = CGRect(origin: .zero, size: layout.size)
++        }
++        self.smartSearchOverlayView = overlay
++        return overlay
++    }
++
++    private func loadBirthdaysForSmartSearch() {
++        let ownPeerId = self.context.account.peerId
++        let contactPeerId = self.peer?.id
++        let signal: Signal<(TelegramBirthday?, TelegramBirthday?), NoError>
++        if let contactPeerId, contactPeerId != ownPeerId {
++            signal = self.context.engine.data.get(
++                TelegramEngine.EngineData.Item.Peer.Birthday(id: ownPeerId),
++                TelegramEngine.EngineData.Item.Peer.Birthday(id: contactPeerId)
++            )
++        } else {
++            signal = self.context.engine.data.get(
++                TelegramEngine.EngineData.Item.Peer.Birthday(id: ownPeerId)
++            )
++            |> map { ($0, nil) }
++        }
++        self.smartSearchBirthdaysDisposable.set((signal |> deliverOnMainQueue).start(next: { [weak self] ownBirthday, contactBirthday in
++            guard let self else { return }
++            self.smartSearchUserBirthday = ownBirthday
++            self.smartSearchContactBirthday = contactBirthday
++            if self.isSmartSearchActive && !self.smartSearchQuery.isEmpty {
++                self.applySmartSearchQuery(self.smartSearchQuery)
++            }
++        }))
++    }
++
++    private func presentSmartSearch() {
++        guard !self.isSmartSearchActive else { return }
++        self.isSmartSearchActive = true
++        self.requestAttachmentMenuExpansion()
++        self.loadBirthdaysForSmartSearch()
++
++        let overlay = self.ensureSmartSearchOverlay()
++        let contactTitle = self.peer?.displayTitle(strings: self.presentationData.strings, displayOrder: self.presentationData.nameDisplayOrder)
++        let firstName = contactTitle?.split(separator: " ").first.map(String.init)
++        overlay.configureChips(
++            suggestBirthday: SmartSearchEngine.shouldSuggestBirthdayChip(lastIncomingMessageText: self.lastIncomingMessageText),
++            contactName: firstName
++        )
++        overlay.setExpanded(true, animated: true)
++
++        self.titleView.alpha = 0.0
++        self.buttons?.view?.alpha = 0.0
++
++        if let fetchResult = self.controllerNode.unfilteredFetchResult {
++            let indexer = self.smartSearchIndexer
++            Task { [weak self] in
++                await indexer.startBackgroundIndexing(fetchResult: fetchResult) { progress in
++                    Task { @MainActor [weak self] in
++                        guard let self else { return }
++                        self.smartSearchProgress = progress
++                        if self.isSmartSearchActive {
++                            self.applySmartSearchQuery(self.smartSearchQuery)
++                        }
++                    }
++                }
++            }
++        }
++        self.updateSelectionState(count: self.selectionCount)
++    }
++
++    private func dismissSmartSearch() {
++        guard self.isSmartSearchActive else { return }
++        self.isSmartSearchActive = false
++        self.smartSearchQuery = ""
++        self.smartSearchTask?.cancel()
++        self.smartSearchOverlayView?.setExpanded(false, animated: true)
++        self.controllerNode.applySmartSearchFilter(matchingIdentifiers: nil, isActive: false)
++        UIView.animate(withDuration: 0.22) {
++            self.titleView.alpha = 1.0
++            self.buttons?.view?.alpha = 1.0
++        }
++        self.updateSelectionState(count: self.selectionCount)
++    }
++
++    private func applySmartSearchQuery(_ query: String) {
++        self.smartSearchQuery = query
++        self.smartSearchTask?.cancel()
++
++        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
++        guard let fetchResult = self.controllerNode.unfilteredFetchResult else { return }
++
++        if trimmed.isEmpty {
++            self.controllerNode.applySmartSearchFilter(matchingIdentifiers: nil, isActive: false)
++            let auth = PHPhotoLibrary.authorizationStatus(for: .readWrite)
++            self.smartSearchOverlayView?.updateStatus(
++                progress: self.smartSearchProgress,
++                notice: nil,
++                isLimitedAccess: auth == .limited,
++                accessibleCount: fetchResult.count,
++                contactName: nil,
++                isEmptyResults: false
++            )
++            return
++        }
++
++        let indexer = self.smartSearchIndexer
++        let ownBday = self.smartSearchUserBirthday
++        let peerBday = self.smartSearchContactBirthday
++        let contactTitle = self.peer?.displayTitle(strings: self.presentationData.strings, displayOrder: self.presentationData.nameDisplayOrder) ?? ""
++        let contactFirstName = contactTitle.split(separator: " ").first.map(String.init) ?? contactTitle
++        let progress = self.smartSearchProgress
++        let auth = PHPhotoLibrary.authorizationStatus(for: .readWrite)
++
++        self.smartSearchTask = Task { [weak self] in
++            let snapshot = await indexer.snapshotAssets(from: fetchResult)
++            let synonyms = await indexer.synonyms()
++            if Task.isCancelled { return }
++
++            let isoFormatter = ISO8601DateFormatter()
++            isoFormatter.formatOptions = [.withInternetDateTime]
++
++            let context = SmartSearchContext(
++                now: isoFormatter.string(from: Date()),
++                userBirthMonth: ownBday.map { Int($0.month) },
++                userBirthDay: ownBday.map { Int($0.day) },
++                contactName: contactFirstName,
++                contactBirthMonth: peerBday.map { Int($0.month) },
++                contactBirthDay: peerBday.map { Int($0.day) },
++                contactBirthDateShared: peerBday != nil,
++                limitedAccess: false, // PhotoKit already scopes fetchResult under .limited access
++                indexingInProgress: progress?.isRunning ?? false
++            )
++
++            let result = SmartSearchEngine.search(
++                assets: snapshot,
++                query: trimmed,
++                context: context,
++                synonyms: synonyms
++            )
++            let matchingIds = result.matches.map(\.id)
++
++            await MainActor.run { [weak self] in
++                guard let self, self.isSmartSearchActive else { return }
++                self.controllerNode.applySmartSearchFilter(matchingIdentifiers: matchingIds, isActive: true)
++                self.smartSearchOverlayView?.updateStatus(
++                    progress: self.smartSearchProgress,
++                    notice: result.notice,
++                    isLimitedAccess: auth == .limited,
++                    accessibleCount: fetchResult.count,
++                    contactName: contactFirstName.isEmpty ? nil : contactFirstName,
++                    isEmptyResults: matchingIds.isEmpty
++                )
++            }
++        }
+     }
+     
+     public func dismissAnimated() {
+diff --git a/submodules/MediaPickerUI/Sources/SmartSearch/MediaPickerSmartSearchOverlayView.swift b/submodules/MediaPickerUI/Sources/SmartSearch/MediaPickerSmartSearchOverlayView.swift
+new file mode 100644
+index 0000000..4841135
+--- /dev/null
++++ b/submodules/MediaPickerUI/Sources/SmartSearch/MediaPickerSmartSearchOverlayView.swift
+@@ -0,0 +1,444 @@
++import Foundation
++import UIKit
++import Display
++import TelegramPresentationData
++import GlassBackgroundComponent
++import ComponentFlow
++
++/// Expanding iOS 26 Liquid Glass search header, contextual suggestion chips,
++/// status banners (indexing, limited photo access, no birth date set), and empty state
++/// for Telegram's `MediaPickerScreenImpl`.
++final class MediaPickerSmartSearchOverlayView: UIView, UITextFieldDelegate {
++    struct ChipItem: Equatable {
++        let title: String
++        let query: String
++        let isContextual: Bool
++    }
++
++    var onQueryChanged: ((String) -> Void)?
++    var onCancel: (() -> Void)?
++    var onManageLimitedAccess: ((UIView) -> Void)?
++
++    private let backdropEffectView: UIVisualEffectView
++    private let searchGlassView: GlassBackgroundView
++    private let searchIconView: UIImageView
++    private let textField: UITextField
++    private let clearButton: UIButton
++    private let cancelButton: UIButton
++
++    private let chipsScrollView: UIScrollView
++    private let chipsStackView: UIStackView
++    private var chipButtons: [UIButton] = []
++    private var chips: [ChipItem] = []
++
++    private let bannerContainer: UIView
++    private let bannerLabel: UILabel
++    private let bannerActionButton: UIButton
++    private let indexingProgressView: UIProgressView
++
++    private let emptyStateView: UIView
++    private let emptyTitleLabel: UILabel
++    private let emptySubtitleLabel: UILabel
++    private let emptyClearButton: UIButton
++
++    private var currentTheme: PresentationTheme
++    private var isSearchExpanded = false
++
++    init(theme: PresentationTheme) {
++        self.currentTheme = theme
++
++        self.backdropEffectView = UIVisualEffectView(effect: UIBlurEffect(style: .systemChromeMaterialDark))
++        self.searchGlassView = GlassBackgroundView()
++
++        self.searchIconView = UIImageView()
++        self.searchIconView.contentMode = .scaleAspectFit
++        self.searchIconView.tintColor = UIColor.white.withAlphaComponent(0.56)
++        self.searchIconView.image = UIImage(bundleImageName: "Navigation/Search")?.withRenderingMode(.alwaysTemplate)
++
++        self.textField = UITextField()
++        self.textField.borderStyle = .none
++        self.textField.backgroundColor = .clear
++        self.textField.textColor = .white
++        self.textField.tintColor = UIColor(rgb: 0x3e88f7)
++        self.textField.font = Font.regular(16.5)
++        self.textField.returnKeyType = .search
++        self.textField.autocorrectionType = .no
++        self.textField.autocapitalizationType = .none
++        self.textField.attributedPlaceholder = NSAttributedString(
++            string: "Search dates, cake, places...",
++            attributes: [.foregroundColor: UIColor.white.withAlphaComponent(0.42)]
++        )
++
++        self.clearButton = UIButton(type: .system)
++        self.clearButton.setImage(UIImage(systemName: "xmark.circle.fill"), for: .normal)
++        self.clearButton.tintColor = UIColor.white.withAlphaComponent(0.36)
++        self.clearButton.isHidden = true
++
++        self.cancelButton = UIButton(type: .system)
++        self.cancelButton.setTitle("Cancel", for: .normal)
++        self.cancelButton.setTitleColor(UIColor(rgb: 0x3e88f7), for: .normal)
++        self.cancelButton.titleLabel?.font = Font.medium(16.5)
++
++        self.chipsScrollView = UIScrollView()
++        self.chipsScrollView.showsHorizontalScrollIndicator = false
++        self.chipsScrollView.alwaysBounceHorizontal = true
++
++        self.chipsStackView = UIStackView()
++        self.chipsStackView.axis = .horizontal
++        self.chipsStackView.spacing = 6.0
++        self.chipsStackView.alignment = .center
++
++        self.bannerContainer = UIView()
++        self.bannerContainer.backgroundColor = UIColor(rgb: 0x1c1c1d, alpha: 0.94)
++        self.bannerContainer.layer.cornerRadius = 14.0
++        self.bannerContainer.layer.borderWidth = 0.5
++        self.bannerContainer.layer.borderColor = UIColor.white.withAlphaComponent(0.12).cgColor
++        self.bannerContainer.isHidden = true
++
++        self.bannerLabel = UILabel()
++        self.bannerLabel.font = Font.regular(12.5)
++        self.bannerLabel.textColor = UIColor.white.withAlphaComponent(0.86)
++        self.bannerLabel.numberOfLines = 2
++
++        self.bannerActionButton = UIButton(type: .system)
++        self.bannerActionButton.setTitle("Manage", for: .normal)
++        self.bannerActionButton.setTitleColor(UIColor(rgb: 0x3e88f7), for: .normal)
++        self.bannerActionButton.titleLabel?.font = Font.semibold(12.5)
++        self.bannerActionButton.isHidden = true
++
++        self.indexingProgressView = UIProgressView(progressViewStyle: .default)
++        self.indexingProgressView.progressTintColor = UIColor(rgb: 0x3e88f7)
++        self.indexingProgressView.trackTintColor = UIColor.white.withAlphaComponent(0.14)
++        self.indexingProgressView.isHidden = true
++
++        self.emptyStateView = UIView()
++        self.emptyStateView.isHidden = true
++
++        self.emptyTitleLabel = UILabel()
++        self.emptyTitleLabel.font = Font.semibold(17.0)
++        self.emptyTitleLabel.textColor = .white
++        self.emptyTitleLabel.textAlignment = .center
++
++        self.emptySubtitleLabel = UILabel()
++        self.emptySubtitleLabel.font = Font.regular(13.5)
++        self.emptySubtitleLabel.textColor = UIColor.white.withAlphaComponent(0.56)
++        self.emptySubtitleLabel.textAlignment = .center
++        self.emptySubtitleLabel.numberOfLines = 0
++
++        self.emptyClearButton = UIButton(type: .system)
++        self.emptyClearButton.setTitle("Clear Search", for: .normal)
++        self.emptyClearButton.setTitleColor(UIColor(rgb: 0x7cc0ff), for: .normal)
++        self.emptyClearButton.titleLabel?.font = Font.semibold(14.0)
++        self.emptyClearButton.backgroundColor = UIColor(rgb: 0x3e88f7, alpha: 0.2)
++        self.emptyClearButton.layer.cornerRadius = 18.0
++
++        super.init(frame: .zero)
++
++        self.isHidden = true
++        self.alpha = 0.0
++
++        self.textField.delegate = self
++        self.textField.addTarget(self, action: #selector(self.textDidChange), for: .editingChanged)
++        self.clearButton.addTarget(self, action: #selector(self.clearPressed), for: .touchUpInside)
++        self.cancelButton.addTarget(self, action: #selector(self.cancelPressed), for: .touchUpInside)
++        self.bannerActionButton.addTarget(self, action: #selector(self.managePressed), for: .touchUpInside)
++        self.emptyClearButton.addTarget(self, action: #selector(self.clearPressed), for: .touchUpInside)
++
++        self.addSubview(self.backdropEffectView)
++        self.addSubview(self.searchGlassView)
++        self.searchGlassView.contentView.addSubview(self.searchIconView)
++        self.searchGlassView.contentView.addSubview(self.textField)
++        self.searchGlassView.contentView.addSubview(self.clearButton)
++        self.addSubview(self.cancelButton)
++
++        self.chipsScrollView.addSubview(self.chipsStackView)
++        self.addSubview(self.chipsScrollView)
++
++        self.bannerContainer.addSubview(self.bannerLabel)
++        self.bannerContainer.addSubview(self.bannerActionButton)
++        self.bannerContainer.addSubview(self.indexingProgressView)
++        self.addSubview(self.bannerContainer)
++
++        self.emptyStateView.addSubview(self.emptyTitleLabel)
++        self.emptyStateView.addSubview(self.emptySubtitleLabel)
++        self.emptyStateView.addSubview(self.emptyClearButton)
++        self.addSubview(self.emptyStateView)
++    }
++
++    required init?(coder: NSCoder) {
++        fatalError("init(coder:) has not been implemented")
++    }
++
++    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
++        guard !self.isHidden, self.alpha > 0.01 else { return nil }
++        let headerHeight = self.headerContentHeight()
++        if point.y <= headerHeight {
++            return super.hitTest(point, with: event)
++        }
++        if !self.emptyStateView.isHidden {
++            let local = self.convert(point, to: self.emptyStateView)
++            if self.emptyStateView.bounds.contains(local) {
++                return self.emptyStateView.hitTest(local, with: event)
++            }
++        }
++        // Let taps on the photo grid below pass through directly to MediaPickerGridHost
++        return nil
++    }
++
++    var currentQuery: String {
++        return self.textField.text ?? ""
++    }
++
++    func updateTheme(_ theme: PresentationTheme) {
++        self.currentTheme = theme
++        let isDark = theme.overallDarkAppearance
++        self.backdropEffectView.effect = UIBlurEffect(style: isDark ? .systemChromeMaterialDark : .systemChromeMaterialLight)
++        self.textField.textColor = isDark ? .white : .black
++    }
++
++    func configureChips(suggestBirthday: Bool, contactName: String?) {
++        var next: [ChipItem] = []
++        if suggestBirthday {
++            next.append(ChipItem(title: "Birthday", query: "birthday", isContextual: true))
++        }
++        next.append(ChipItem(title: "Last week", query: "last week", isContextual: false))
++        next.append(ChipItem(title: "Cake", query: "cake", isContextual: false))
++        if let name = contactName, !name.isEmpty {
++            next.append(ChipItem(title: "\(name)'s birthday", query: "\(name)'s birthday", isContextual: false))
++        }
++        guard next != self.chips else { return }
++        self.chips = next
++        self.rebuildChips()
++    }
++
++    func setExpanded(_ expanded: Bool, animated: Bool) {
++        self.isSearchExpanded = expanded
++        if expanded {
++            self.isHidden = false
++            self.textField.becomeFirstResponder()
++        } else {
++            self.textField.resignFirstResponder()
++            self.textField.text = ""
++            self.clearButton.isHidden = true
++            self.updateActiveChipHighlight()
++        }
++
++        let updates = {
++            self.alpha = expanded ? 1.0 : 0.0
++            self.layoutIfNeeded()
++        }
++        let completion: (Bool) -> Void = { _ in
++            if !expanded {
++                self.isHidden = true
++            }
++        }
++        if animated {
++            UIView.animate(
++                withDuration: 0.34,
++                delay: 0.0,
++                usingSpringWithDamping: 0.88,
++                initialSpringVelocity: 0.2,
++                options: [.beginFromCurrentState, .allowUserInteraction],
++                animations: updates,
++                completion: completion
++            )
++        } else {
++            updates()
++            completion(true)
++        }
++    }
++
++    func updateStatus(
++        progress: PhotoIndexingProgress?,
++        notice: SmartSearchNotice?,
++        isLimitedAccess: Bool,
++        accessibleCount: Int,
++        contactName: String?,
++        isEmptyResults: Bool
++    ) {
++        if isLimitedAccess {
++            self.bannerContainer.isHidden = false
++            self.bannerLabel.text = "Limited photo access (\(accessibleCount) photos). Search only covers allowed photos."
++            self.bannerActionButton.isHidden = false
++            self.indexingProgressView.isHidden = true
++        } else if let progress, progress.isRunning || progress.isPausedForThermals {
++            self.bannerContainer.isHidden = false
++            let pct = Int(round(progress.fractionCompleted * 100.0))
++            if progress.isPausedForThermals {
++                self.bannerLabel.text = "On-device indexing paused to keep your iPhone cool · \(pct)%"
++            } else {
++                self.bannerLabel.text = "Indexing photos on device · \(pct)% (dates work immediately)"
++            }
++            self.bannerActionButton.isHidden = true
++            self.indexingProgressView.isHidden = false
++            self.indexingProgressView.setProgress(Float(progress.fractionCompleted), animated: true)
++        } else if notice == .noUserBirthDate {
++            self.bannerContainer.isHidden = false
++            self.bannerLabel.text = "No birth date set in Profile. Showing cake and candle photos."
++            self.bannerActionButton.isHidden = true
++            self.indexingProgressView.isHidden = true
++        } else {
++            self.bannerContainer.isHidden = true
++        }
++
++        let trimmed = self.currentQuery.trimmingCharacters(in: .whitespacesAndNewlines)
++        if isEmptyResults && !trimmed.isEmpty {
++            self.emptyStateView.isHidden = false
++            if notice == .contactBirthDateNotShared {
++                let name = contactName ?? "This contact"
++                self.emptyTitleLabel.text = "\(name) hasn't shared their birth date"
++                self.emptySubtitleLabel.text = "Birthday search only uses a contact's birth date when shared on Telegram."
++            } else {
++                self.emptyTitleLabel.text = "No Photos Found"
++                self.emptySubtitleLabel.text = "No on-device matches for \"\(trimmed)\". Try a date like \"Nov 26\" or an object like \"cake\"."
++            }
++        } else {
++            self.emptyStateView.isHidden = true
++        }
++        self.setNeedsLayout()
++    }
++
++    func headerContentHeight() -> CGFloat {
++        var h: CGFloat = 104.0 // search bar (44) + top padding (16) + chips row (44)
++        if !self.bannerContainer.isHidden {
++            h += 56.0
++        }
++        return h
++    }
++
++    override func layoutSubviews() {
++        super.layoutSubviews()
++        let width = self.bounds.width
++        let sideInset: CGFloat = 16.0
++        let topY: CGFloat = 12.0
++        let barHeight: CGFloat = 44.0
++
++        let cancelWidth: CGFloat = 62.0
++        let searchWidth = max(44.0, width - sideInset * 2.0 - cancelWidth - 8.0)
++
++        let searchFrame = CGRect(x: sideInset, y: topY, width: searchWidth, height: barHeight)
++        self.searchGlassView.frame = searchFrame
++        self.searchGlassView.update(
++            size: searchFrame.size,
++            cornerRadius: barHeight * 0.5,
++            isDark: self.currentTheme.overallDarkAppearance,
++            tintColor: .init(kind: .panel),
++            transition: .immediate
++        )
++
++        self.searchIconView.frame = CGRect(x: 12.0, y: (barHeight - 18.0) * 0.5, width: 18.0, height: 18.0)
++        self.clearButton.frame = CGRect(x: searchWidth - 34.0, y: (barHeight - 28.0) * 0.5, width: 28.0, height: 28.0)
++        self.textField.frame = CGRect(x: 36.0, y: 0.0, width: max(20.0, searchWidth - 72.0), height: barHeight)
++        self.cancelButton.frame = CGRect(x: width - sideInset - cancelWidth, y: topY, width: cancelWidth, height: barHeight)
++
++        let chipsY = topY + barHeight + 10.0
++        self.chipsScrollView.frame = CGRect(x: 0.0, y: chipsY, width: width, height: 34.0)
++        let stackSize = self.chipsStackView.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
++        self.chipsStackView.frame = CGRect(x: sideInset, y: 0.0, width: stackSize.width, height: 34.0)
++        self.chipsScrollView.contentSize = CGSize(width: stackSize.width + sideInset * 2.0, height: 34.0)
++
++        var bottomChromeY = chipsY + 38.0
++        if !self.bannerContainer.isHidden {
++            let bannerFrame = CGRect(x: 12.0, y: bottomChromeY + 2.0, width: width - 24.0, height: 48.0)
++            self.bannerContainer.frame = bannerFrame
++            let actionW: CGFloat = self.bannerActionButton.isHidden ? 0.0 : 66.0
++            self.bannerLabel.frame = CGRect(x: 12.0, y: 6.0, width: bannerFrame.width - 24.0 - actionW, height: 32.0)
++            self.bannerActionButton.frame = CGRect(x: bannerFrame.width - actionW - 6.0, y: 8.0, width: actionW, height: 32.0)
++            self.indexingProgressView.frame = CGRect(x: 12.0, y: bannerFrame.height - 6.0, width: bannerFrame.width - 24.0, height: 2.0)
++            bottomChromeY = bannerFrame.maxY + 6.0
++        }
++
++        self.backdropEffectView.frame = CGRect(x: 0.0, y: 0.0, width: width, height: bottomChromeY)
++
++        let emptyY = bottomChromeY + 48.0
++        self.emptyStateView.frame = CGRect(x: 24.0, y: emptyY, width: width - 48.0, height: 150.0)
++        self.emptyTitleLabel.frame = CGRect(x: 0.0, y: 0.0, width: self.emptyStateView.bounds.width, height: 24.0)
++        self.emptySubtitleLabel.frame = CGRect(x: 12.0, y: 30.0, width: self.emptyStateView.bounds.width - 24.0, height: 44.0)
++        self.emptyClearButton.frame = CGRect(x: (self.emptyStateView.bounds.width - 132.0) * 0.5, y: 92.0, width: 132.0, height: 36.0)
++    }
++
++    private func rebuildChips() {
++        for btn in self.chipButtons {
++            self.chipsStackView.removeArrangedSubview(btn)
++            btn.removeFromSuperview()
++        }
++        self.chipButtons.removeAll()
++
++        for (index, item) in self.chips.enumerated() {
++            let button = UIButton(type: .system)
++            button.tag = index
++            button.setTitle(item.title, for: .normal)
++            button.titleLabel?.font = Font.medium(13.0)
++            button.contentEdgeInsets = UIEdgeInsets(top: 6.0, left: 11.0, bottom: 6.0, right: 11.0)
++            button.layer.cornerRadius = 15.0
++            button.layer.borderWidth = 1.0
++            button.addTarget(self, action: #selector(self.chipTapped(_:)), for: .touchUpInside)
++            self.chipsStackView.addArrangedSubview(button)
++            self.chipButtons.append(button)
++        }
++        self.updateActiveChipHighlight()
++        self.setNeedsLayout()
++    }
++
++    private func updateActiveChipHighlight() {
++        let activeQuery = self.currentQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
++        for (idx, btn) in self.chipButtons.enumerated() where idx < self.chips.count {
++            let chip = self.chips[idx]
++            let isActive = !activeQuery.isEmpty && activeQuery == chip.query.lowercased()
++            if isActive {
++                btn.backgroundColor = UIColor(rgb: 0x3e88f7)
++                btn.setTitleColor(.white, for: .normal)
++                btn.layer.borderColor = UIColor.white.withAlphaComponent(0.22).cgColor
++            } else if chip.isContextual {
++                btn.backgroundColor = UIColor(rgb: 0x3e88f7, alpha: 0.18)
++                btn.setTitleColor(UIColor(rgb: 0x7cc0ff), for: .normal)
++                btn.layer.borderColor = UIColor(rgb: 0x3e88f7, alpha: 0.42).cgColor
++            } else {
++                btn.backgroundColor = UIColor(rgb: 0x2c2c32, alpha: 0.8)
++                btn.setTitleColor(UIColor.white.withAlphaComponent(0.92), for: .normal)
++                btn.layer.borderColor = UIColor.white.withAlphaComponent(0.14).cgColor
++            }
++        }
++    }
++
++    @objc private func textDidChange() {
++        let text = self.currentQuery
++        self.clearButton.isHidden = text.isEmpty
++        self.updateActiveChipHighlight()
++        self.onQueryChanged?(text)
++    }
++
++    @objc private func clearPressed() {
++        self.textField.text = ""
++        self.clearButton.isHidden = true
++        self.updateActiveChipHighlight()
++        self.onQueryChanged?("")
++    }
++
++    @objc private func cancelPressed() {
++        self.onCancel?()
++    }
++
++    @objc private func managePressed() {
++        self.onManageLimitedAccess?(self.bannerActionButton)
++    }
++
++    @objc private func chipTapped(_ sender: UIButton) {
++        guard sender.tag >= 0 && sender.tag < self.chips.count else { return }
++        let chip = self.chips[sender.tag]
++        if self.currentQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == chip.query.lowercased() {
++            self.textField.text = ""
++        } else {
++            self.textField.text = chip.query
++            self.textField.resignFirstResponder()
++        }
++        self.clearButton.isHidden = self.currentQuery.isEmpty
++        self.updateActiveChipHighlight()
++        self.onQueryChanged?(self.currentQuery)
++    }
++
++    func textFieldShouldReturn(_ textField: UITextField) -> Bool {
++        textField.resignFirstResponder()
++        return true
++    }
++}
+diff --git a/submodules/MediaPickerUI/Sources/SmartSearch/OnDevicePhotoIndexer.swift b/submodules/MediaPickerUI/Sources/SmartSearch/OnDevicePhotoIndexer.swift
+new file mode 100644
+index 0000000..2d27f77
+--- /dev/null
++++ b/submodules/MediaPickerUI/Sources/SmartSearch/OnDevicePhotoIndexer.swift
+@@ -0,0 +1,350 @@
++#if canImport(Photos) && canImport(Vision)
++import Foundation
++import Photos
++import Vision
++#if canImport(UIKit)
++import UIKit
++#elseif canImport(AppKit)
++import AppKit
++#endif
++
++public struct PhotoIndexingProgress: Equatable, Sendable {
++    public let indexedCount: Int
++    public let totalCount: Int
++    public let isRunning: Bool
++    public let isPausedForThermals: Bool
++    public let isLimitedAccess: Bool
++
++    public var fractionCompleted: Double {
++        guard totalCount > 0 else { return 1.0 }
++        return min(1.0, Double(indexedCount) / Double(totalCount))
++    }
++}
++
++public struct CachedVisionRecord: Codable, Equatable, Sendable {
++    public let localIdentifier: String
++    public let modificationTimestamp: TimeInterval
++    public let labels: [String]
++}
++
++private struct PersistedVisionCache: Codable {
++    let visionRevision: Int
++    var records: [String: CachedVisionRecord]
++}
++
++private final class ResumeOnceFlag: @unchecked Sendable {
++    private let lock = NSLock()
++    private var didResume = false
++
++    func tryClaim() -> Bool {
++        self.lock.lock()
++        defer { self.lock.unlock() }
++        if self.didResume { return false }
++        self.didResume = true
++        return true
++    }
++}
++
++/// On-device PhotoKit + Apple Vision indexer for Telegram's media picker.
++///
++/// Privacy & resource guarantees:
++/// - Runs 100% locally on device; zero network requests, zero uploads.
++/// - Sets `PHImageRequestOptions.isNetworkAccessAllowed = false` so iCloud-only photos are never downloaded.
++/// - Queries `VNClassifyImageRequest().supportedIdentifiers()` at runtime instead of hardcoding guessed labels.
++/// - Processes in small batches, caches labels by `PHAsset.localIdentifier`, respects `.limited` photo access,
++///   and throttles or pauses under Low Power Mode or elevated `ProcessInfo.thermalState`.
++public actor OnDevicePhotoIndexer {
++    private let cacheURL: URL
++    private let confidenceThreshold: VNConfidence
++    private let maxLabelsPerAsset: Int
++    private let targetThumbnailSize = CGSize(width: 299.0, height: 299.0)
++
++    private var supportedIdentifiers: Set<String> = []
++    private var resolvedSynonyms: SmartSearchSynonyms = .default
++    private var cache: [String: CachedVisionRecord] = [:]
++    private var visionRevision: Int = VNClassifyImageRequest.currentRevision
++    private var activeTask: Task<Void, Never>?
++    private var currentProgress = PhotoIndexingProgress(
++        indexedCount: 0,
++        totalCount: 0,
++        isRunning: false,
++        isPausedForThermals: false,
++        isLimitedAccess: false
++    )
++
++    public init(
++        cacheDirectory: URL? = nil,
++        confidenceThreshold: VNConfidence = 0.25,
++        maxLabelsPerAsset: Int = 12
++    ) {
++        let baseDir = cacheDirectory
++            ?? FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
++            ?? FileManager.default.temporaryDirectory
++        self.cacheURL = baseDir.appendingPathComponent("MediaPickerSmartSearchIndex.json")
++        self.confidenceThreshold = confidenceThreshold
++        self.maxLabelsPerAsset = maxLabelsPerAsset
++    }
++
++    /// Loads the runtime Vision supported identifier list and disk cache.
++    public func prepare() {
++        let request = VNClassifyImageRequest()
++        self.visionRevision = request.revision
++        if let supported = try? request.supportedIdentifiers() {
++            self.supportedIdentifiers = Set(supported.map { $0.lowercased() })
++            self.resolvedSynonyms = SmartSearchSynonyms.resolved(supportedVisionIdentifiers: self.supportedIdentifiers)
++        }
++        self.loadCacheFromDisk()
++    }
++
++    public func synonyms() -> SmartSearchSynonyms {
++        return self.resolvedSynonyms
++    }
++
++    public func progress() -> PhotoIndexingProgress {
++        return self.currentProgress
++    }
++
++    public func cachedLabels(for localIdentifier: String) -> [String]? {
++        return self.cache[localIdentifier]?.labels
++    }
++
++    /// Builds searchable snapshots immediately using PhotoKit `creationDate` + any already-cached Vision labels.
++    /// Date searches work instantaneously even before Vision classification finishes.
++    public func snapshotAssets(from fetchResult: PHFetchResult<PHAsset>) -> [SmartSearchAsset] {
++        let formatter = ISO8601DateFormatter()
++        formatter.formatOptions = [.withInternetDateTime]
++
++        var output: [SmartSearchAsset] = []
++        output.reserveCapacity(fetchResult.count)
++
++        for idx in 0..<fetchResult.count {
++            let asset = fetchResult.object(at: idx)
++            let createdDate = asset.creationDate ?? Date(timeIntervalSince1970: 0)
++            let record = self.cache[asset.localIdentifier]
++            output.append(SmartSearchAsset(
++                id: asset.localIdentifier,
++                createdAt: formatter.string(from: createdDate),
++                labels: record?.labels ?? [],
++                limitedVisible: true,
++                indexedVision: record != nil
++            ))
++        }
++        return output
++    }
++
++    public func cancelIndexing() {
++        self.activeTask?.cancel()
++        self.activeTask = nil
++    }
++
++    /// Starts throttled background Vision classification for any uncached assets in `fetchResult`.
++    /// Automatically respects `.limited` access, Low Power Mode, and `ProcessInfo.thermalState`.
++    public func startBackgroundIndexing(
++        fetchResult: PHFetchResult<PHAsset>,
++        onProgress: (@Sendable (PhotoIndexingProgress) -> Void)? = nil
++    ) {
++        self.cancelIndexing()
++        self.prepare()
++
++        let authStatus = PHPhotoLibrary.authorizationStatus(for: .readWrite)
++        let isLimited = (authStatus == .limited)
++        guard authStatus == .authorized || authStatus == .limited else {
++            self.currentProgress = PhotoIndexingProgress(
++                indexedCount: 0,
++                totalCount: 0,
++                isRunning: false,
++                isPausedForThermals: false,
++                isLimitedAccess: false
++            )
++            onProgress?(self.currentProgress)
++            return
++        }
++
++        // Collect assets newest-first so recent photos become object-searchable first
++        var assets: [PHAsset] = []
++        assets.reserveCapacity(fetchResult.count)
++        for idx in stride(from: fetchResult.count - 1, through: 0, by: -1) {
++            assets.append(fetchResult.object(at: idx))
++        }
++
++        let total = assets.count
++        var alreadyCached = 0
++        var pending: [PHAsset] = []
++        for asset in assets {
++            let modTs = asset.modificationDate?.timeIntervalSince1970 ?? 0
++            if let existing = self.cache[asset.localIdentifier],
++               abs(existing.modificationTimestamp - modTs) < 1.0 {
++                alreadyCached += 1
++            } else {
++                pending.append(asset)
++            }
++        }
++
++        self.currentProgress = PhotoIndexingProgress(
++            indexedCount: alreadyCached,
++            totalCount: total,
++            isRunning: !pending.isEmpty,
++            isPausedForThermals: false,
++            isLimitedAccess: isLimited
++        )
++        onProgress?(self.currentProgress)
++
++        guard !pending.isEmpty else { return }
++
++        self.activeTask = Task.detached(priority: .utility) { [weak self] in
++            guard let self else { return }
++            await self.processPendingAssets(
++                pending: pending,
++                initialIndexed: alreadyCached,
++                total: total,
++                isLimited: isLimited,
++                onProgress: onProgress
++            )
++        }
++    }
++
++    private func processPendingAssets(
++        pending: [PHAsset],
++        initialIndexed: Int,
++        total: Int,
++        isLimited: Bool,
++        onProgress: (@Sendable (PhotoIndexingProgress) -> Void)?
++    ) async {
++        var indexed = initialIndexed
++        var cursor = 0
++
++        while cursor < pending.count {
++            if Task.isCancelled { break }
++
++            let thermal = ProcessInfo.processInfo.thermalState
++            if thermal == .serious || thermal == .critical {
++                self.currentProgress = PhotoIndexingProgress(
++                    indexedCount: indexed,
++                    totalCount: total,
++                    isRunning: false,
++                    isPausedForThermals: true,
++                    isLimitedAccess: isLimited
++                )
++                onProgress?(self.currentProgress)
++                try? await Task.sleep(nanoseconds: 2_500_000_000)
++                continue
++            }
++
++            let isLowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
++            let batchSize = (isLowPower || thermal == .fair) ? 4 : 12
++            let cooldownNs: UInt64 = (isLowPower || thermal == .fair) ? 650_000_000 : 80_000_000
++
++            let batchEnd = min(pending.count, cursor + batchSize)
++            let batch = pending[cursor..<batchEnd]
++            var dirty = false
++
++            for asset in batch {
++                if Task.isCancelled { break }
++                if let cgImage = await self.requestLocalThumbnail(for: asset) {
++                    let labels = self.classify(cgImage: cgImage)
++                    let modTs = asset.modificationDate?.timeIntervalSince1970 ?? 0
++                    self.cache[asset.localIdentifier] = CachedVisionRecord(
++                        localIdentifier: asset.localIdentifier,
++                        modificationTimestamp: modTs,
++                        labels: labels
++                    )
++                    dirty = true
++                }
++                indexed += 1
++            }
++
++            if dirty {
++                self.saveCacheToDisk()
++            }
++
++            cursor = batchEnd
++            self.currentProgress = PhotoIndexingProgress(
++                indexedCount: indexed,
++                totalCount: total,
++                isRunning: cursor < pending.count,
++                isPausedForThermals: false,
++                isLimitedAccess: isLimited
++            )
++            onProgress?(self.currentProgress)
++
++            if cursor < pending.count {
++                try? await Task.sleep(nanoseconds: cooldownNs)
++            }
++        }
++    }
++
++    private func requestLocalThumbnail(for asset: PHAsset) async -> CGImage? {
++        return await withCheckedContinuation { continuation in
++            let options = PHImageRequestOptions()
++            options.isNetworkAccessAllowed = false // Strict guarantee: never download from iCloud
++            options.deliveryMode = .fastFormat
++            options.resizeMode = .fast
++            options.isSynchronous = false
++
++            let once = ResumeOnceFlag()
++            PHImageManager.default().requestImage(
++                for: asset,
++                targetSize: self.targetThumbnailSize,
++                contentMode: .aspectFill,
++                options: options
++            ) { image, _ in
++                guard once.tryClaim() else { return }
++                #if canImport(UIKit)
++                continuation.resume(returning: image?.cgImage)
++                #elseif canImport(AppKit)
++                if let image {
++                    var rect = CGRect(origin: .zero, size: image.size)
++                    continuation.resume(returning: image.cgImage(forProposedRect: &rect, context: nil, hints: nil))
++                } else {
++                    continuation.resume(returning: nil)
++                }
++                #else
++                continuation.resume(returning: nil)
++                #endif
++            }
++        }
++    }
++
++    private func classify(cgImage: CGImage) -> [String] {
++        let request = VNClassifyImageRequest()
++        let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])
++        do {
++            try handler.perform([request])
++            guard let observations = request.results else { return [] }
++            let filtered = observations
++                .filter { $0.confidence >= self.confidenceThreshold }
++                .prefix(self.maxLabelsPerAsset)
++                .map { $0.identifier.lowercased() }
++            if !self.supportedIdentifiers.isEmpty {
++                return filtered.filter { self.supportedIdentifiers.contains($0) }
++            }
++            return Array(filtered)
++        } catch {
++            return []
++        }
++    }
++
++    private func loadCacheFromDisk() {
++        guard let data = try? Data(contentsOf: self.cacheURL),
++              let persisted = try? JSONDecoder().decode(PersistedVisionCache.self, from: data),
++              persisted.visionRevision == self.visionRevision else {
++            self.cache = [:]
++            return
++        }
++        self.cache = persisted.records
++    }
++
++    private func saveCacheToDisk() {
++        let persisted = PersistedVisionCache(
++            visionRevision: self.visionRevision,
++            records: self.cache
++        )
++        guard let data = try? JSONEncoder().encode(persisted) else { return }
++        try? data.write(to: self.cacheURL, options: [.atomic])
++        var values = URLResourceValues()
++        values.isExcludedFromBackup = true
++        var mutableURL = self.cacheURL
++        try? mutableURL.setResourceValues(values)
++    }
++}
++#endif
+diff --git a/submodules/MediaPickerUI/Sources/SmartSearch/SmartSearchEngine.swift b/submodules/MediaPickerUI/Sources/SmartSearch/SmartSearchEngine.swift
+new file mode 100644
+index 0000000..7cc8e1e
+--- /dev/null
++++ b/submodules/MediaPickerUI/Sources/SmartSearch/SmartSearchEngine.swift
+@@ -0,0 +1,480 @@
++import Foundation
++
++/// Pure, deterministic on-device search parser and matcher.
++/// Shares identical semantics and JSON test cases with `web/src/search/queryEngine.ts`.
++public enum SmartSearchEngine {
++    private static let monthMap: [String: Int] = [
++        "jan": 1, "january": 1,
++        "feb": 2, "february": 2,
++        "mar": 3, "march": 3,
++        "apr": 4, "april": 4,
++        "may": 5,
++        "jun": 6, "june": 6,
++        "jul": 7, "july": 7,
++        "aug": 8, "august": 8,
++        "sep": 9, "sept": 9, "september": 9,
++        "oct": 10, "october": 10,
++        "nov": 11, "november": 11,
++        "dec": 12, "december": 12,
++    ]
++
++    private static let monthNames: [String] = [
++        "January", "February", "March", "April", "May", "June",
++        "July", "August", "September", "October", "November", "December",
++    ]
++
++    private static let multiWordObjects: [String] = [
++        "ice rink",
++        "birthday cake",
++        "skating rink",
++        "ice skating",
++    ]
++
++    private static let stopWords: Set<String> = [
++        "from", "on", "in", "at", "of", "the", "my", "with", "photos", "pics", "pictures",
++    ]
++
++    public static func isWithinOneDayOfBirthday(
++        date: CalendarDay,
++        birthMonth: Int,
++        birthDay: Int
++    ) -> Bool {
++        let assetEpoch = date.epochDay
++        for offsetYear in [date.year - 1, date.year, date.year + 1] {
++            let bday = CalendarDay(year: offsetYear, month: birthMonth, day: birthDay).epochDay
++            if abs(assetEpoch - bday) <= 1 {
++                return true
++            }
++        }
++        return false
++    }
++
++    public static func parseQuery(_ rawQuery: String, contactName: String) -> ParsedSmartQuery {
++        var working = rawQuery
++            .trimmingCharacters(in: .whitespacesAndNewlines)
++            .lowercased()
++            .replacingOccurrences(of: "\u{2019}", with: "'")
++            .replacingOccurrences(of: "\u{2018}", with: "'")
++            .replacingOccurrences(of: "`", with: "'")
++        working = collapseSpaces(working)
++
++        let normalized = working
++        var dateFilters: [SmartDateFilter] = []
++        var eventFilter: SmartEventFilter? = nil
++        var objectTerms: [String] = []
++
++        if working.isEmpty {
++            return ParsedSmartQuery(
++                raw: rawQuery,
++                normalized: normalized,
++                dateFilters: dateFilters,
++                eventFilter: eventFilter,
++                objectTerms: objectTerms
++            )
++        }
++
++        // 0. Extract "birthday cake" first so it parses as an object rather than triggering birthday notices
++        if replaceRegex(#"\bbirthday\s+cake\b"#, in: &working) {
++            objectTerms.append("birthday cake")
++            working = collapseSpaces(working)
++        }
++
++        // 1. Contact birthday patterns: "<name>'s birthday", "<name> birthday", "her/his/their birthday"
++        let cleanContact = contactName.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
++        var contactPatterns: [String] = [
++            #"\b(?:her|his|their)\s+(?:birth(?:day)?|bday)\b"#,
++        ]
++        if !cleanContact.isEmpty {
++            let escaped = NSRegularExpression.escapedPattern(for: cleanContact)
++            contactPatterns.insert(#"\b\#(escaped)(?:'s|s)?\s+(?:birth(?:day)?|bday)\b"#, at: 0)
++        }
++        for pattern in contactPatterns {
++            if replaceRegex(pattern, in: &working) {
++                eventFilter = .contactBirthday
++                working = collapseSpaces(working)
++                break
++            }
++        }
++
++        // 2. User birthday pattern (supports live typing prefixes >= 4 chars: birth/birthd/birthda/birthday/bday)
++        if eventFilter == nil {
++            if replaceRegex(#"\b(?:my\s+)?(?:birthday|birthda|birthd|birth|bday)\b"#, in: &working) {
++                eventFilter = .userBirthday
++                working = collapseSpaces(working)
++            }
++        }
++
++        // 3. Relative date phrases
++        if replaceRegex(#"\blast\s+week\b"#, in: &working) {
++            dateFilters.append(.lastWeek)
++        }
++        if replaceRegex(#"\blast\s+month\b"#, in: &working) {
++            dateFilters.append(.lastMonth)
++        }
++        if replaceRegex(#"\btoday\b"#, in: &working) {
++            dateFilters.append(.today)
++        }
++        if replaceRegex(#"\byesterday\b"#, in: &working) {
++            dateFilters.append(.yesterday)
++        }
++        working = collapseSpaces(working)
++
++        // 4. Numeric dates: DD.MM(.YYYY) or DD/MM(/YYYY) or MM/DD
++        working = extractMatches(pattern: #"\b(\d{1,2})([./])(\d{1,2})(?:[./](\d{4}))?\b"#, in: working) { groups in
++            guard let a = Int(groups[1]), let b = Int(groups[3]) else { return false }
++            let sep = groups[2]
++            let year = groups.count > 4 && !groups[4].isEmpty ? Int(groups[4]) : nil
++            var day = a
++            var month = b
++            if sep != "." && a <= 12 && b > 12 {
++                month = a
++                day = b
++            }
++            if (1...12).contains(month) && (1...31).contains(day) {
++                dateFilters.append(.monthDay(month: month, day: day, year: year))
++                return true
++            }
++            return false
++        }
++
++        // 5. Named Month + Day or Day + Named Month (optional year)
++        let monthKeys = monthMap.keys.sorted { $0.count > $1.count }.joined(separator: "|")
++        working = extractMatches(
++            pattern: #"\b(\#(monthKeys))\s+(\d{1,2})(?:st|nd|rd|th)?(?:\s*,?\s*(\d{4}))?\b"#,
++            in: working
++        ) { groups in
++            guard let month = monthMap[groups[1]], let day = Int(groups[2]), (1...31).contains(day) else {
++                return false
++            }
++            let year = groups.count > 3 && !groups[3].isEmpty ? Int(groups[3]) : nil
++            dateFilters.append(.monthDay(month: month, day: day, year: year))
++            return true
++        }
++
++        working = extractMatches(
++            pattern: #"\b(\d{1,2})(?:st|nd|rd|th)?\s+(\#(monthKeys))(?:\s*,?\s*(\d{4}))?\b"#,
++            in: working
++        ) { groups in
++            guard let day = Int(groups[1]), let month = monthMap[groups[2]], (1...31).contains(day) else {
++                return false
++            }
++            let year = groups.count > 3 && !groups[3].isEmpty ? Int(groups[3]) : nil
++            dateFilters.append(.monthDay(month: month, day: day, year: year))
++            return true
++        }
++
++        // 6. Standalone month (+ optional year)
++        working = extractMatches(
++            pattern: #"\b(\#(monthKeys))(?:\s+(\d{4}))?\b"#,
++            in: working
++        ) { groups in
++            guard let month = monthMap[groups[1]] else { return false }
++            let year = groups.count > 2 && !groups[2].isEmpty ? Int(groups[2]) : nil
++            dateFilters.append(.month(month: month, year: year))
++            return true
++        }
++
++        // 7. Standalone 4-digit year (1900...2099)
++        working = extractMatches(pattern: #"\b((?:19|20)\d{2})\b"#, in: working) { groups in
++            guard let year = Int(groups[1]) else { return false }
++            dateFilters.append(.year(year))
++            return true
++        }
++
++        // 8. Multi-word object/scene phrases (e.g. "ice rink")
++        working = collapseSpaces(working)
++        for phrase in multiWordObjects {
++            let escaped = NSRegularExpression.escapedPattern(for: phrase)
++            if replaceRegex(#"\b\#(escaped)\b"#, in: &working) {
++                objectTerms.append(phrase)
++                working = collapseSpaces(working)
++            }
++        }
++
++        // 9. Remaining object/scene tokens
++        if !working.isEmpty {
++            let rawTokens = working.components(separatedBy: CharacterSet(charactersIn: " ,"))
++            for token in rawTokens {
++                let cleaned = token.trimmingCharacters(in: CharacterSet.alphanumerics.inverted)
++                if !cleaned.isEmpty && !stopWords.contains(cleaned) {
++                    objectTerms.append(cleaned)
++                }
++            }
++        }
++
++        return ParsedSmartQuery(
++            raw: rawQuery,
++            normalized: normalized,
++            dateFilters: dateFilters,
++            eventFilter: eventFilter,
++            objectTerms: objectTerms
++        )
++    }
++
++    public static func search(
++        assets: [SmartSearchAsset],
++        query rawQuery: String,
++        context: SmartSearchContext,
++        synonyms: SmartSearchSynonyms = .default
++    ) -> SmartSearchResult {
++        let accessible = context.limitedAccess ? assets.filter { $0.limitedVisible } : assets
++        let parsed = parseQuery(rawQuery, contactName: context.contactName)
++
++        if parsed.normalized.isEmpty {
++            return SmartSearchResult(
++                parsed: parsed,
++                matches: accessible,
++                notice: nil,
++                totalAccessible: accessible.count
++            )
++        }
++
++        guard let nowDay = CalendarDay(iso8601Prefix: context.now) else {
++            return SmartSearchResult(
++                parsed: parsed,
++                matches: [],
++                notice: nil,
++                totalAccessible: accessible.count
++            )
++        }
++
++        var notice: SmartSearchNotice? = nil
++        if parsed.eventFilter == .userBirthday && (context.userBirthMonth == nil || context.userBirthDay == nil) {
++            notice = .noUserBirthDate
++        }
++        if parsed.eventFilter == .contactBirthday && !context.contactBirthDateShared {
++            notice = .contactBirthDateNotShared
++        }
++
++        let matches = accessible.filter { asset in
++            guard let assetDay = CalendarDay(iso8601Prefix: asset.createdAt) else {
++                return false
++            }
++            let visionLabels: [String] = (context.indexingInProgress && !asset.indexedVision) ? [] : asset.labels
++
++            // 1. All date filters must match
++            for df in parsed.dateFilters {
++                if !matchesDateFilter(assetDay: assetDay, filter: df, nowDay: nowDay) {
++                    return false
++                }
++            }
++
++            // 2. Event filter
++            if let event = parsed.eventFilter {
++                switch event {
++                case .userBirthday:
++                    let matchesDate: Bool
++                    if let m = context.userBirthMonth, let d = context.userBirthDay {
++                        matchesDate = isWithinOneDayOfBirthday(date: assetDay, birthMonth: m, birthDay: d)
++                    } else {
++                        matchesDate = false
++                    }
++                    let matchesCake = visionLabels.contains { synonyms.birthdayVisionLabels.contains($0.lowercased()) }
++                    if !matchesDate && !matchesCake {
++                        return false
++                    }
++
++                case .contactBirthday:
++                    guard context.contactBirthDateShared,
++                          let m = context.contactBirthMonth,
++                          let d = context.contactBirthDay else {
++                        return false
++                    }
++                    if !isWithinOneDayOfBirthday(date: assetDay, birthMonth: m, birthDay: d) {
++                        return false
++                    }
++                }
++            }
++
++            // 3. All object/scene terms must match
++            for term in parsed.objectTerms {
++                if !matchesObjectTerm(labels: visionLabels, term: term, synonyms: synonyms) {
++                    return false
++                }
++            }
++
++            return true
++        }
++
++        return SmartSearchResult(
++            parsed: parsed,
++            matches: matches,
++            notice: notice,
++            totalAccessible: accessible.count
++        )
++    }
++
++    public static func formatDateSectionLabel(iso: String, nowIso: String) -> String {
++        guard let d = CalendarDay(iso8601Prefix: iso),
++              let now = CalendarDay(iso8601Prefix: nowIso) else {
++            return ""
++        }
++        let diff = now.epochDay - d.epochDay
++        if diff == 0 { return "Today" }
++        if diff == 1 { return "Yesterday" }
++
++        let monthName = (1...12).contains(d.month) ? monthNames[d.month - 1] : ""
++        if d.year == now.year {
++            return "\(monthName) \(d.day)"
++        }
++        return "\(monthName) \(d.day), \(d.year)"
++    }
++
++    public static func groupByDate(
++        assets: [SmartSearchAsset],
++        nowIso: String
++    ) -> [SmartSearchDateGroup] {
++        var groups: [SmartSearchDateGroup] = []
++        var indexByKey: [String: Int] = [:]
++
++        for asset in assets {
++            guard let d = CalendarDay(iso8601Prefix: asset.createdAt) else { continue }
++            let key = d.key
++            if let existingIndex = indexByKey[key] {
++                let current = groups[existingIndex]
++                groups[existingIndex] = SmartSearchDateGroup(
++                    key: current.key,
++                    label: current.label,
++                    items: current.items + [asset]
++                )
++            } else {
++                indexByKey[key] = groups.count
++                groups.append(SmartSearchDateGroup(
++                    key: key,
++                    label: formatDateSectionLabel(iso: asset.createdAt, nowIso: nowIso),
++                    items: [asset]
++                ))
++            }
++        }
++        return groups
++    }
++
++    /// Detects whether the last incoming chat message suggests showing a contextual "Birthday" chip.
++    public static func shouldSuggestBirthdayChip(lastIncomingMessageText: String?) -> Bool {
++        guard let text = lastIncomingMessageText?.lowercased(), !text.isEmpty else {
++            return false
++        }
++        return text.contains("birthday") || text.contains("bday")
++    }
++
++    // MARK: - Private helpers
++
++    private static func matchesDateFilter(
++        assetDay: CalendarDay,
++        filter: SmartDateFilter,
++        nowDay: CalendarDay
++    ) -> Bool {
++        let assetEpoch = assetDay.epochDay
++        let nowEpoch = nowDay.epochDay
++
++        switch filter {
++        case .today:
++            return assetEpoch == nowEpoch
++        case .yesterday:
++            return assetEpoch == nowEpoch - 1
++        case .lastWeek:
++            return assetEpoch >= nowEpoch - 7 && assetEpoch <= nowEpoch
++        case .lastMonth:
++            let targetYear = nowDay.month == 1 ? nowDay.year - 1 : nowDay.year
++            let targetMonth = nowDay.month == 1 ? 12 : nowDay.month - 1
++            return assetDay.year == targetYear && assetDay.month == targetMonth
++        case let .year(year):
++            return assetDay.year == year
++        case let .month(month, year):
++            return assetDay.month == month && (year == nil || assetDay.year == year)
++        case let .monthDay(month, day, year):
++            return assetDay.month == month && assetDay.day == day && (year == nil || assetDay.year == year)
++        }
++    }
++
++    private static func matchesObjectTerm(
++        labels: [String],
++        term: String,
++        synonyms: SmartSearchSynonyms
++    ) -> Bool {
++        let expanded = synonyms.synonymToCanonicalLabels[term]
++        let targetSet = expanded.map { Set($0) }
++
++        for rawLabel in labels {
++            let label = rawLabel.lowercased()
++            let spaced = label.replacingOccurrences(of: "_", with: " ")
++
++            if let targetSet, targetSet.contains(label) {
++                return true
++            }
++            if label == term || spaced == term {
++                return true
++            }
++            if term.count >= 1 {
++                if label.hasPrefix(term) || spaced.hasPrefix(term) {
++                    return true
++                }
++                if spaced.split(separator: " ").contains(where: { $0.hasPrefix(term) }) {
++                    return true
++                }
++            }
++        }
++
++        if term.count >= 2 && expanded == nil {
++            for (synKey, synValues) in synonyms.synonymToCanonicalLabels where synKey.hasPrefix(term) {
++                let synSet = Set(synValues)
++                if labels.contains(where: { synSet.contains($0.lowercased()) }) {
++                    return true
++                }
++            }
++        }
++
++        return false
++    }
++
++    private static func collapseSpaces(_ input: String) -> String {
++        return input
++            .split(whereSeparator: { $0.isWhitespace })
++            .joined(separator: " ")
++    }
++
++    private static func replaceRegex(_ pattern: String, in text: inout String) -> Bool {
++        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else {
++            return false
++        }
++        let range = NSRange(text.startIndex..<text.endIndex, in: text)
++        guard regex.firstMatch(in: text, options: [], range: range) != nil else {
++            return false
++        }
++        text = regex.stringByReplacingMatches(in: text, options: [], range: range, withTemplate: " ")
++        return true
++    }
++
++    private static func extractMatches(
++        pattern: String,
++        in input: String,
++        onMatch: ([String]) -> Bool
++    ) -> String {
++        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else {
++            return input
++        }
++        let nsInput = input as NSString
++        let matches = regex.matches(in: input, options: [], range: NSRange(location: 0, length: nsInput.length))
++        if matches.isEmpty {
++            return input
++        }
++
++        var mutable = input
++        // Replace from end to start so UTF-16 ranges stay valid
++        for match in matches.reversed() {
++            var groups: [String] = []
++            for idx in 0..<match.numberOfRanges {
++                let r = match.range(at: idx)
++                if r.location != NSNotFound {
++                    groups.append(nsInput.substring(with: r))
++                } else {
++                    groups.append("")
++                }
++            }
++            if onMatch(groups), let swiftRange = Range(match.range, in: mutable) {
++                mutable.replaceSubrange(swiftRange, with: " ")
++            }
++        }
++        return collapseSpaces(mutable)
++    }
++}
+diff --git a/submodules/MediaPickerUI/Sources/SmartSearch/SmartSearchModels.swift b/submodules/MediaPickerUI/Sources/SmartSearch/SmartSearchModels.swift
+new file mode 100644
+index 0000000..90330c3
+--- /dev/null
++++ b/submodules/MediaPickerUI/Sources/SmartSearch/SmartSearchModels.swift
+@@ -0,0 +1,161 @@
++import Foundation
++
++public struct CalendarDay: Equatable, Hashable, Sendable, Codable {
++    public let year: Int
++    public let month: Int // 1...12
++    public let day: Int   // 1...31
++
++    public init(year: Int, month: Int, day: Int) {
++        self.year = year
++        self.month = month
++        self.day = day
++    }
++
++    public init?(iso8601Prefix string: String) {
++        let trimmed = string.trimmingCharacters(in: .whitespacesAndNewlines)
++        guard trimmed.count >= 10 else { return nil }
++        let prefix = trimmed.prefix(10)
++        let parts = prefix.split(separator: "-")
++        guard parts.count == 3,
++              let y = Int(parts[0]),
++              let m = Int(parts[1]),
++              let d = Int(parts[2]),
++              (1...12).contains(m),
++              (1...31).contains(d) else {
++            return nil
++        }
++        self.year = y
++        self.month = m
++        self.day = d
++    }
++
++    public init(date: Date, calendar: Calendar = Calendar.current) {
++        let comps = calendar.dateComponents([.year, .month, .day], from: date)
++        self.year = comps.year ?? 1970
++        self.month = comps.month ?? 1
++        self.day = comps.day ?? 1
++    }
++
++    public var epochDay: Int {
++        var utc = Calendar(identifier: .gregorian)
++        utc.timeZone = TimeZone(secondsFromGMT: 0)!
++        let comps = DateComponents(year: self.year, month: self.month, day: self.day)
++        guard let date = utc.date(from: comps) else { return 0 }
++        return Int(floor(date.timeIntervalSince1970 / 86_400.0))
++    }
++
++    public var key: String {
++        return String(format: "%04d-%02d-%02d", self.year, self.month, self.day)
++    }
++}
++
++public struct SmartSearchAsset: Equatable, Sendable, Codable {
++    public let id: String
++    public let createdAt: String
++    public let labels: [String]
++    public let limitedVisible: Bool
++    public let indexedVision: Bool
++
++    public init(
++        id: String,
++        createdAt: String,
++        labels: [String],
++        limitedVisible: Bool = true,
++        indexedVision: Bool = true
++    ) {
++        self.id = id
++        self.createdAt = createdAt
++        self.labels = labels
++        self.limitedVisible = limitedVisible
++        self.indexedVision = indexedVision
++    }
++}
++
++public struct SmartSearchContext: Equatable, Sendable {
++    public let now: String
++    public let userBirthMonth: Int?
++    public let userBirthDay: Int?
++    public let contactName: String
++    public let contactBirthMonth: Int?
++    public let contactBirthDay: Int?
++    public let contactBirthDateShared: Bool
++    public let limitedAccess: Bool
++    public let indexingInProgress: Bool
++
++    public init(
++        now: String,
++        userBirthMonth: Int? = nil,
++        userBirthDay: Int? = nil,
++        contactName: String = "",
++        contactBirthMonth: Int? = nil,
++        contactBirthDay: Int? = nil,
++        contactBirthDateShared: Bool = false,
++        limitedAccess: Bool = false,
++        indexingInProgress: Bool = false
++    ) {
++        self.now = now
++        self.userBirthMonth = userBirthMonth
++        self.userBirthDay = userBirthDay
++        self.contactName = contactName
++        self.contactBirthMonth = contactBirthMonth
++        self.contactBirthDay = contactBirthDay
++        self.contactBirthDateShared = contactBirthDateShared
++        self.limitedAccess = limitedAccess
++        self.indexingInProgress = indexingInProgress
++    }
++}
++
++public enum SmartDateFilter: Equatable, Sendable {
++    case today
++    case yesterday
++    case lastWeek
++    case lastMonth
++    case year(Int)
++    case month(month: Int, year: Int?)
++    case monthDay(month: Int, day: Int, year: Int?)
++}
++
++public enum SmartEventFilter: Equatable, Sendable {
++    case userBirthday
++    case contactBirthday
++}
++
++public struct ParsedSmartQuery: Equatable, Sendable {
++    public let raw: String
++    public let normalized: String
++    public let dateFilters: [SmartDateFilter]
++    public let eventFilter: SmartEventFilter?
++    public let objectTerms: [String]
++
++    public init(
++        raw: String,
++        normalized: String,
++        dateFilters: [SmartDateFilter],
++        eventFilter: SmartEventFilter?,
++        objectTerms: [String]
++    ) {
++        self.raw = raw
++        self.normalized = normalized
++        self.dateFilters = dateFilters
++        self.eventFilter = eventFilter
++        self.objectTerms = objectTerms
++    }
++}
++
++public enum SmartSearchNotice: String, Equatable, Sendable, Codable {
++    case noUserBirthDate = "no_user_birthdate"
++    case contactBirthDateNotShared = "contact_birthdate_not_shared"
++}
++
++public struct SmartSearchResult: Equatable, Sendable {
++    public let parsed: ParsedSmartQuery
++    public let matches: [SmartSearchAsset]
++    public let notice: SmartSearchNotice?
++    public let totalAccessible: Int
++}
++
++public struct SmartSearchDateGroup: Equatable, Sendable {
++    public let key: String
++    public let label: String
++    public let items: [SmartSearchAsset]
++}
+diff --git a/submodules/MediaPickerUI/Sources/SmartSearch/SmartSearchSynonyms.swift b/submodules/MediaPickerUI/Sources/SmartSearch/SmartSearchSynonyms.swift
+new file mode 100644
+index 0000000..76cc8f3
+--- /dev/null
++++ b/submodules/MediaPickerUI/Sources/SmartSearch/SmartSearchSynonyms.swift
+@@ -0,0 +1,125 @@
++import Foundation
++
++/// Synonym map bridging everyday user search terms to Apple Vision classification identifiers.
++///
++/// Important: On iOS/macOS, `OnDevicePhotoIndexer` queries `VNClassifyImageRequest().supportedIdentifiers()`
++/// at runtime and calls `filtered(againstSupportedVisionIdentifiers:)` so we never assume or invent
++/// undocumented Vision label names on a given OS version.
++public struct SmartSearchSynonyms: Sendable {
++    public let synonymToCanonicalLabels: [String: [String]]
++    public let birthdayVisionLabels: Set<String>
++
++    public static let `default` = SmartSearchSynonyms(
++        synonymToCanonicalLabels: SmartSearchSynonyms.baseSynonymMap,
++        birthdayVisionLabels: SmartSearchSynonyms.baseBirthdayLabels
++    )
++
++    public init(
++        synonymToCanonicalLabels: [String: [String]],
++        birthdayVisionLabels: Set<String>
++    ) {
++        self.synonymToCanonicalLabels = synonymToCanonicalLabels
++        self.birthdayVisionLabels = birthdayVisionLabels
++    }
++
++    /// Intersects candidate Vision labels against the live `VNClassifyImageRequest.supportedIdentifiers()`
++    /// returned by the current iOS/macOS runtime, preserving only verified Vision identifiers while
++    /// keeping synonym keys discoverable for user queries.
++    public static func resolved(supportedVisionIdentifiers: Set<String>) -> SmartSearchSynonyms {
++        guard !supportedVisionIdentifiers.isEmpty else {
++            return .default
++        }
++        let lowerSupported = Set(supportedVisionIdentifiers.map { $0.lowercased() })
++
++        var resolvedMap: [String: [String]] = [:]
++        for (queryTerm, candidates) in baseSynonymMap {
++            var matched: [String] = []
++            for candidate in candidates {
++                let lower = candidate.lowercased()
++                if lowerSupported.contains(lower) {
++                    matched.append(lower)
++                }
++            }
++            // Also discover any runtime Vision identifier containing the query token directly
++            // (e.g. a future OS adding a subtype containing "cake" or "keyboard")
++            let normalizedQuery = queryTerm.replacingOccurrences(of: " ", with: "_")
++            for id in lowerSupported where id == normalizedQuery || id.contains("_\(normalizedQuery)") || id.hasPrefix("\(normalizedQuery)_") {
++                if !matched.contains(id) {
++                    matched.append(id)
++                }
++            }
++            if !matched.isEmpty {
++                resolvedMap[queryTerm] = matched
++            }
++        }
++
++        var resolvedBirthday = Set(baseBirthdayLabels.filter { lowerSupported.contains($0) })
++        for id in lowerSupported where id.contains("cake") || id.contains("candle") {
++            resolvedBirthday.insert(id)
++        }
++
++        return SmartSearchSynonyms(
++            synonymToCanonicalLabels: resolvedMap.isEmpty ? baseSynonymMap : resolvedMap,
++            birthdayVisionLabels: resolvedBirthday.isEmpty ? baseBirthdayLabels : resolvedBirthday
++        )
++    }
++
++    public static let baseBirthdayLabels: Set<String> = [
++        "birthday_cake",
++        "cake",
++        "candle",
++        "candles",
++        "sparkler",
++    ]
++
++    public static let baseSynonymMap: [String: [String]] = [
++        "birthday cake": ["birthday_cake", "cake", "chocolate_cake", "tiramisu", "cupcake"],
++        "cake": ["cake", "birthday_cake", "chocolate_cake", "tiramisu", "cupcake"],
++        "cakes": ["cake", "birthday_cake", "chocolate_cake", "tiramisu", "cupcake"],
++        "candle": ["candle", "candles", "sparkler"],
++        "candles": ["candle", "candles", "sparkler"],
++        "keyboard": ["keyboard", "computer_keyboard"],
++        "keyboards": ["keyboard", "computer_keyboard"],
++        "food": [
++            "food",
++            "ramen",
++            "noodles",
++            "pizza",
++            "cake",
++            "birthday_cake",
++            "dessert",
++            "pastry",
++            "croissant",
++            "tart",
++            "dinner",
++            "soup",
++        ],
++        "dessert": ["dessert", "cake", "birthday_cake", "chocolate_cake", "tiramisu", "pastry", "tart", "croissant"],
++        "ice rink": ["ice_rink", "skating_rink", "ice_skating"],
++        "rink": ["ice_rink", "skating_rink", "ice_skating"],
++        "skating": ["ice_skating", "skating_rink", "ice_rink"],
++        "ice": ["ice", "ice_rink", "ice_skating", "skating_rink"],
++        "ramen": ["ramen", "noodles", "soup"],
++        "noodles": ["noodles", "ramen"],
++        "pizza": ["pizza", "italian"],
++        "coffee": ["coffee", "latte", "cafe", "drink"],
++        "latte": ["latte", "coffee", "cafe"],
++        "drink": ["drink", "coffee", "latte", "lemonade"],
++        "drinks": ["drink", "coffee", "latte", "lemonade"],
++        "cat": ["cat", "tabby", "pet", "animal"],
++        "pet": ["pet", "cat", "animal"],
++        "flowers": ["flowers", "bouquet", "peonies"],
++        "flower": ["flowers", "bouquet", "peonies"],
++        "desk": ["desk", "workspace", "keyboard", "laptop", "monitor"],
++        "laptop": ["laptop", "computer", "workspace"],
++        "sunset": ["sunset", "evening", "sky"],
++        "city": ["city", "skyline", "urban", "harbor", "bridge"],
++        "autumn": ["autumn", "fall", "leaves"],
++        "fall": ["fall", "autumn", "leaves"],
++        "mountain": ["mountain", "lake", "landscape", "nature"],
++        "lake": ["lake", "water", "mountain", "nature"],
++        "beach": ["beach", "ocean", "summer"],
++        "dinner": ["dinner", "party", "celebration", "food"],
++        "party": ["party", "celebration", "dinner", "gift"],
++    ]
++}
+diff --git a/submodules/MediaPickerUI/Tests/MediaPickerSmartSearchTests.swift b/submodules/MediaPickerUI/Tests/MediaPickerSmartSearchTests.swift
+new file mode 100644
+index 0000000..53e48cf
+--- /dev/null
++++ b/submodules/MediaPickerUI/Tests/MediaPickerSmartSearchTests.swift
+@@ -0,0 +1,63 @@
++import Foundation
++import XCTest
++
++final class MediaPickerSmartSearchTests: XCTestCase {
++    private let sampleAssets: [SmartSearchAsset] = [
++        SmartSearchAsset(id: "keyboard-today", createdAt: "2026-12-02T14:22:00+09:00", labels: ["keyboard", "desk"], limitedVisible: true, indexedVision: true),
++        SmartSearchAsset(id: "rink-yesterday", createdAt: "2026-12-01T19:30:00+09:00", labels: ["ice_rink", "ice_skating"], limitedVisible: true, indexedVision: true),
++        SmartSearchAsset(id: "cake-nov26", createdAt: "2026-11-26T21:15:00+09:00", labels: ["birthday_cake", "cake", "candle", "food"], limitedVisible: true, indexedVision: true),
++        SmartSearchAsset(id: "dinner-nov26", createdAt: "2026-11-26T19:50:00+09:00", labels: ["dinner", "party", "food"], limitedVisible: false, indexedVision: false),
++        SmartSearchAsset(id: "mariya-jul28", createdAt: "2026-07-28T16:40:00+09:00", labels: ["flowers", "beach"], limitedVisible: false, indexedVision: false),
++        SmartSearchAsset(id: "cake-2025", createdAt: "2025-11-26T20:10:00+09:00", labels: ["birthday_cake", "cake", "candle"], limitedVisible: false, indexedVision: false),
++    ]
++
++    private func makeContext(
++        userBirthMonth: Int? = 11,
++        userBirthDay: Int? = 26,
++        contactBirthDateShared: Bool = true,
++        limitedAccess: Bool = false,
++        indexingInProgress: Bool = false
++    ) -> SmartSearchContext {
++        return SmartSearchContext(
++            now: "2026-12-02T23:04:00+09:00",
++            userBirthMonth: userBirthMonth,
++            userBirthDay: userBirthDay,
++            contactName: "Mariya",
++            contactBirthMonth: 7,
++            contactBirthDay: 28,
++            contactBirthDateShared: contactBirthDateShared,
++            limitedAccess: limitedAccess,
++            indexingInProgress: indexingInProgress
++        )
++    }
++
++    func testBirthdayAndCombinedQueries() {
++        let bday = SmartSearchEngine.search(assets: sampleAssets, query: "birthday", context: makeContext())
++        XCTAssertEqual(bday.matches.map(\.id), ["cake-nov26", "dinner-nov26", "cake-2025"])
++
++        let cakeLastWeek = SmartSearchEngine.search(assets: sampleAssets, query: "cake last week", context: makeContext())
++        XCTAssertEqual(cakeLastWeek.matches.map(\.id), ["cake-nov26"])
++
++        let contactBday = SmartSearchEngine.search(assets: sampleAssets, query: "Mariya's birthday", context: makeContext())
++        XCTAssertEqual(contactBday.matches.map(\.id), ["mariya-jul28"])
++
++        let unshared = SmartSearchEngine.search(assets: sampleAssets, query: "her birthday", context: makeContext(contactBirthDateShared: false))
++        XCTAssertEqual(unshared.matches.map(\.id), [])
++        XCTAssertEqual(unshared.notice, .contactBirthDateNotShared)
++    }
++
++    func testNumericAndRelativeDates() {
++        XCTAssertEqual(
++            SmartSearchEngine.search(assets: sampleAssets, query: "26.11", context: makeContext()).matches.map(\.id),
++            ["cake-nov26", "dinner-nov26", "cake-2025"]
++        )
++        XCTAssertEqual(
++            SmartSearchEngine.search(assets: sampleAssets, query: "ice rink yesterday", context: makeContext()).matches.map(\.id),
++            ["rink-yesterday"]
++        )
++        XCTAssertEqual(
++            SmartSearchEngine.search(assets: sampleAssets, query: "2025", context: makeContext()).matches.map(\.id),
++            ["cake-2025"]
++        )
++    }
++}
