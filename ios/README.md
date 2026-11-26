@@ -32,9 +32,11 @@ git apply ios/changes.patch
 
 ## Verification status (honest accounting)
 
-- **Verified now (Windows)**:
+- **Verified via GitHub Actions `macos-15` CI (Run #1 on `db89bbc`, passed)**:
+  - `swift build --package-path ios/MediaPickerSmartSearch -Xswiftc -warnings-as-errors` compiled cleanly with zero warnings.
+  - `swift test --package-path ios/MediaPickerSmartSearch -Xswiftc -warnings-as-errors` passed all 30 shared JSON test cases, birthday wraparound, date grouping, and runtime `VNClassifyImageRequest().supportedIdentifiers()`.
+- **Verified locally and in CI**:
   - All `Telegram-iOS` file paths, symbols, asset names (`Navigation/Search`), `GlassControlPanelComponent`, `TelegramBirthday`, and `EngineData.Item.Peer.Birthday` were inspected directly in `TelegramMessenger/Telegram-iOS` @ `24638bc69bd083981b178dd1e7f921eebbf7fc46`.
   - `git apply --check ios/changes.patch` passed with exit code `0` on a clean checkout of `24638bc69bd083981b178dd1e7f921eebbf7fc46`.
-- **Not yet compiled/tested locally (requires macOS)**:
-  - `swift build` and `swift test` for `ios/MediaPickerSmartSearch/` will run on a GitHub Actions `macos-15` runner in Phase 5.
-  - Full `Telegram-iOS` Bazel/Xcode app build (including `MediaPickerScreen.swift` UIKit/Display/ComponentFlow hooks) has not been compiled here and requires a Mac with Xcode and Bazel set up per `Telegram-iOS` instructions.
+- **Unverified (requires a Mac with Xcode + Bazel)**:
+  - Full `Telegram-iOS` Bazel/Xcode app build (including `MediaPickerScreen.swift` UIKit/Display/ComponentFlow hooks) has not been compiled here and requires a Mac set up per `Telegram-iOS` instructions.

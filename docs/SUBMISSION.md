@@ -17,8 +17,8 @@ When someone asks for photos from your birthday or last weekend, finding them in
 - Future work: face recognition and text-in-document search.
 
 **Included code & deliverables:**
+- Repository & verified macOS CI: https://github.com/OdilbekDeveloper/telegram-photo-search
 - `video/demo.mp4`: 1080x1080, 60 fps H.264 seamless-loop demo captured from the working prototype.
 - `web/`: Working Vite + TypeScript interactive replica (uses pre-labelled metadata to simulate on-device Vision recognition in the browser).
-- `ios/MediaPickerSmartSearch/`: Standalone Swift package with query engine, Vision + PhotoKit indexer, and unit tests sharing 30 JSON test cases with TypeScript (`shared/search-test-cases.json`).
-- `ios/changes.patch`: Clean git patch against `TelegramMessenger/Telegram-iOS` commit `24638bc69bd083981b178dd1e7f921eebbf7fc46` (`git apply --check` verified).
-- GitHub Actions `macos-15` workflow (`.github/workflows/verify.yml`) compiles and tests the Swift package on macOS. Full `Telegram-iOS` Bazel/Xcode app compilation requires further Mac setup.
+- `ios/MediaPickerSmartSearch/`: Standalone Swift package with query engine, Vision + PhotoKit indexer, and unit tests sharing 30 JSON test cases with TypeScript (`shared/search-test-cases.json`) — compiled and tested on GitHub Actions `macos-15` with `-warnings-as-errors`.
+- `ios/changes.patch`: Clean git patch against `TelegramMessenger/Telegram-iOS` commit `24638bc69bd083981b178dd1e7f921eebbf7fc46` (`git apply --check` verified). Full `Telegram-iOS` Bazel/Xcode app compilation requires further Mac setup.

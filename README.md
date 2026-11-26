@@ -84,8 +84,8 @@ Built on a Windows machine without a local Mac, so verification is split clearly
   - Browser verification at `390x844`: chat, picker, search expansion, chips, iOS keyboard, persistent multi-selection, album sending, and all 4 edge states verified with zero console errors or broken images.
   - `video/demo.mp4`: verified via `ffprobe` (`1080x1080`, `60 fps`, `H.264 / yuv420p`, `29.5s`, `1770` frames) and decoded frame inspection.
   - `git apply --check ios/changes.patch`: exited with code `0` against a clean checkout of `TelegramMessenger/Telegram-iOS` @ `24638bc69bd083981b178dd1e7f921eebbf7fc46`.
-- **Verified via GitHub Actions `macos-15` runner (once pushed to GitHub)**:
-  - `swift build` and `swift test` for `ios/MediaPickerSmartSearch/` (`-warnings-as-errors`), running all 30 shared JSON test cases plus runtime `VNClassifyImageRequest().supportedIdentifiers()`.
-  - Not yet executed until pushed to GitHub.
+- **Verified via GitHub Actions `macos-15` runner (Run #1 on `db89bbc`, passed)**:
+  - `swift build` and `swift test` for `ios/MediaPickerSmartSearch/` (`-warnings-as-errors`), passing all 30 shared JSON test cases, birthday wraparound, date grouping, and live Apple Vision `VNClassifyImageRequest().supportedIdentifiers()`.
+  - `web-verify` (30/30 shared tests + TypeScript build) and `telegram-ios-patch-check` (`git apply --check ios/changes.patch` on `24638bc69bd083981b178dd1e7f921eebbf7fc46`) also passed in CI.
 - **Unverified (requires a Mac with Xcode + Bazel)**:
   - Full `TelegramMessenger/Telegram-iOS` app build including the UIKit/ComponentFlow wiring hooks inside `MediaPickerScreen.swift` and `MediaPickerSmartSearchOverlayView.swift`.
